@@ -126,9 +126,9 @@ export function App({ remembered, ...props }: Props) {
     >
       <title>{`${title} · Poker`}</title>
       <header className="sticky top-0 z-10 bg-bg">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 px-4 sm:h-14 sm:flex-nowrap sm:px-6">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 px-6 sm:h-14 sm:flex-nowrap">
           <ScopeMenu onPick={pickScope} />
-          <nav className="order-last flex w-full gap-1 pb-2 text-sm sm:order-none sm:w-auto sm:pb-0">
+          <nav className="order-last flex w-full justify-between gap-1 pb-2 text-xs min-[375px]:text-sm sm:order-none sm:w-auto sm:pb-0">
             {TABS.map(({ label, path }) => {
               const active = found && path === (tab && `/${tab}`);
               return (
@@ -136,7 +136,7 @@ export function App({ remembered, ...props }: Props) {
                   key={label}
                   href={base + path}
                   aria-current={active ? "page" : undefined}
-                  className={`rounded-lg px-3 py-1.5 ${
+                  className={`rounded-lg px-1 py-2 min-[390px]:px-2 sm:px-3 sm:py-1.5 ${
                     active ? "bg-soft font-medium" : "text-muted hover:text-fg"
                   }`}
                 >
@@ -160,7 +160,7 @@ export function App({ remembered, ...props }: Props) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 pt-4 pb-12 sm:pt-6 sm:px-6">
+      <main className="mx-auto max-w-4xl px-6 pt-4 pb-12 sm:pt-6">
         {!found && <p className="py-24 text-center text-muted">Nothing here</p>}
         {found && tab === "" && <Standings key={scope} />}
         {found && tab === "games" && <Games key={scope} />}

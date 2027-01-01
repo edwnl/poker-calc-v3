@@ -18,8 +18,6 @@ import { useApp } from "./app";
 import { PageHeader } from "./page-header";
 import { usePages } from "./pages";
 
-const PAGE_SIZE = 30;
-
 function matches(game: Game, query: string) {
   return (
     query === String(game.number) ||
@@ -173,7 +171,7 @@ export function Games() {
 
       {found.length ? (
         <GameTable
-          key={[archiveOpen, query, player, first, last].join()}
+          filterKey={[archiveOpen, query, player, first, last].join()}
           games={found}
         />
       ) : (
@@ -184,9 +182,9 @@ export function Games() {
 }
 
 /** Newest first. */
-function GameTable({ games }: { games: Game[] }) {
+function GameTable({ games, filterKey }: { games: Game[]; filterKey: string }) {
   const { group, groups } = useApp();
-  const { shown, pager } = usePages(games, PAGE_SIZE);
+  const { shown, pager } = usePages(games, filterKey);
   return (
     <>
       <table className="w-full text-sm tabular-nums">

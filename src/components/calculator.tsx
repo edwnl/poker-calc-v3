@@ -32,7 +32,7 @@ type Row = {
 const BLANK = { name: "", isNew: false, buyIn: "", cashOut: "", nicknames: [] };
 const EMPTY: Row[] = [1, 2, 3, 4].map((id) => ({ ...BLANK, id }));
 const COLUMNS =
-  "grid grid-cols-[1fr_4.25rem_4.25rem_3.5rem_1.25rem] items-center gap-1 sm:grid-cols-[1fr_6rem_6rem_5.5rem_2rem] sm:gap-2";
+  "grid max-[440px]:grid-cols-[minmax(0,1fr)_4rem_4rem_1.75rem] grid-cols-[1fr_4.25rem_4.25rem_3.5rem_1.25rem] items-center gap-1 sm:grid-cols-[1fr_6rem_6rem_5.5rem_2rem] sm:gap-2";
 
 let lastId = EMPTY.length;
 const newId = () => ++lastId;
@@ -183,7 +183,7 @@ export function Calculator({ game }: { game?: Game }) {
               <div className="flex gap-2">
                 <input
                   aria-label="PokerNow link or message"
-                  placeholder="Paste a PokerNow link or message"
+                  placeholder="PokerNow link"
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
                   className="field"
@@ -232,8 +232,10 @@ export function Calculator({ game }: { game?: Game }) {
           <div className={`${COLUMNS} pb-1.5 text-xs text-muted`}>
             <span>Player</span>
             <span className="pr-2 text-right sm:pr-3">Buy-in</span>
-            <span className="pr-2 text-right sm:pr-3">Cash-out</span>
-            <span className="text-right">P&L</span>
+            <span className="pr-1 text-right whitespace-nowrap sm:pr-3">
+              Cash-out
+            </span>
+            <span className="text-right max-[440px]:hidden">P&L</span>
           </div>
           <ul className="space-y-1.5">
             {rows.map((row) => (
@@ -275,7 +277,7 @@ export function Calculator({ game }: { game?: Game }) {
         </div>
 
         {/* Follows along at the bottom on phones and beside the rows on desktop. */}
-        <div className="sticky bottom-0 z-10 -mx-4 mt-2 flex items-center gap-4 border-t border-line bg-bg px-4 py-3 sm:mx-0 sm:px-0 lg:top-20 lg:bottom-auto lg:mt-0 lg:flex-col lg:items-stretch lg:rounded-2xl lg:border lg:p-5">
+        <div className="sticky bottom-0 z-10 -mx-6 mt-2 flex items-center gap-2 border-t border-line bg-bg px-6 sm:gap-4 py-3 sm:mx-0 sm:px-0 lg:top-20 lg:bottom-auto lg:mt-0 lg:flex-col lg:items-stretch lg:rounded-2xl lg:border lg:p-5">
           <dl className="grid flex-1 grid-cols-[auto_1fr] gap-x-3 text-xs tabular-nums lg:gap-y-2 lg:text-sm">
             <dt className="text-muted">In</dt>
             <dd className="lg:text-right">{money(totalIn)}</dd>
@@ -290,7 +292,7 @@ export function Calculator({ game }: { game?: Game }) {
             type="button"
             disabled={!ready}
             onClick={() => setShowPayouts(true)}
-            className="btn btn-primary h-11"
+            className="btn btn-primary h-11 max-[440px]:px-2 max-[440px]:text-xs"
           >
             {problem || "See payouts"}
           </button>
@@ -364,16 +366,19 @@ function RowFields({
         />
         {amount("Buy-in", "buyIn")}
         {amount("Cash-out", "cashOut")}
-        <span className="text-right text-[11px] whitespace-nowrap tabular-nums sm:text-sm">
+        <span className="max-[440px]:col-span-3 max-[440px]:row-start-2 max-[440px]:empty:hidden text-right text-[11px] whitespace-nowrap tabular-nums sm:text-sm">
           {!isBlank(row) && buyIn !== null && cashOut !== null && (
-            <Amount cents={cashOut - buyIn} />
+            <>
+              <span className="min-[440px]:hidden text-muted">P&L </span>
+              <Amount cents={cashOut - buyIn} />
+            </>
           )}
         </span>
         <button
           type="button"
           aria-label={`Remove ${row.name || "player"}`}
           onClick={onRemove}
-          className="flex h-9 items-center justify-center text-muted hover:text-fg"
+          className="flex h-9 max-[440px]:col-start-4 max-[440px]:row-start-1 items-center justify-center text-muted hover:text-fg"
         >
           <X size={16} />
         </button>

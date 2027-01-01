@@ -46,7 +46,7 @@ export function ScopeMenu({ onPick }: { onPick: (id: string) => void }) {
         />
       </button>
       {open && (
-        <div className="absolute top-full left-0 z-20 w-80 max-w-[calc(100vw-2rem)] origin-top-left animate-pop rounded-xl border border-line bg-bg p-1.5 shadow-xl">
+        <div className="absolute top-full left-0 z-20 w-80 max-w-[calc(100vw-3rem)] origin-top-left animate-pop rounded-xl border border-line bg-bg p-1.5 shadow-xl">
           <ul className="max-h-[60dvh] overflow-y-auto">
             {options.map((option) => (
               <li key={option.id}>

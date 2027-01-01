@@ -17,8 +17,6 @@ import { ResultChart } from "./chart";
 import { Dialog } from "./dialog";
 import { usePages } from "./pages";
 
-const PAGE_SIZE = 30;
-
 export function PlayerDialog({ player }: { player: PlayerStats }) {
   const { admin, group, players, lifetime } = useApp();
   const overall = lifetime.find(
@@ -116,7 +114,7 @@ function RenameForm({ name }: { name: string }) {
 }
 
 function History({ history }: { history: Entry[] }) {
-  const { shown, pager } = usePages([...history].reverse(), PAGE_SIZE);
+  const { shown, pager } = usePages([...history].reverse());
   return (
     <div>
       <table className="w-full text-sm tabular-nums">

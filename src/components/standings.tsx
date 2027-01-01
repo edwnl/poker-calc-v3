@@ -9,9 +9,7 @@ import { Sparkline } from "./chart";
 import { MinGamesFilter } from "./min-games-filter";
 import { PageHeader } from "./page-header";
 import { usePages } from "./pages";
-
-/** Enough for everyone in a group to fit on one page. */
-const PAGE_SIZE = 50;
+import { PlayerFilter } from "./player-filter";
 
 const SORTABLE = [
   { key: "average", label: "Average" },
@@ -24,10 +22,22 @@ export function Standings() {
   const { players, group } = useApp();
   const [sort, setSort] = useState<Sort>({ key: "total", down: true });
   const [minGames, setMinGames] = useState(0);
+  const [names, setNames] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const matches = players.filter(
+    (p) => !names.includes(p.name) && p.name.toLowerCase().includes(query),
+  );
   const sorted = players
-    .filter((player) => player.games >= minGames)
+    .filter(
+      (player) =>
+        player.games >= minGames &&
+        (names.length
+          ? names.includes(player.name)
+          : player.name.toLowerCase().includes(query)),
+    )
     .sort((a, b) => (sort.down ? 1 : -1) * (b[sort.key] - a[sort.key]));
-  const { shown, pager, toFirstPage } = usePages(sorted, PAGE_SIZE);
+  const { shown, pager, toFirstPage } = usePages(sorted);
   const Arrow = sort.down ? ArrowDown : ArrowUp;
 
   function sortBy(key: Sort["key"]) {
@@ -40,7 +50,22 @@ export function Standings() {
       <PageHeader
         title="Standings"
         description={`Profit and loss ${group ? `within group “${group.name}”` : "across every group"}`}
-      >
+      />
+      <div className="mb-3 flex items-start gap-2 max-[440px]:flex-col max-[440px]:items-stretch">
+        <PlayerFilter
+          names={names}
+          matches={matches.map((p) => p.name)}
+          search={search}
+          onSearch={(text) => {
+            setSearch(text);
+            toFirstPage();
+          }}
+          onChange={(next) => {
+            setNames(next);
+            setSearch("");
+            toFirstPage();
+          }}
+        />
         <MinGamesFilter
           value={minGames}
           onChange={(games) => {
@@ -48,16 +73,16 @@ export function Standings() {
             toFirstPage();
           }}
         />
-      </PageHeader>
+      </div>
       {sorted.length ? (
-        <table className="w-full table-fixed text-sm tabular-nums">
+        <table className="w-full table-fixed text-xs min-[390px]:text-sm tabular-nums">
           <colgroup>
-            <col className="w-7 sm:w-10" />
+            <col className="w-5 min-[390px]:w-7 sm:w-10" />
             <col />
             <col className="hidden w-44 md:table-column" />
-            <col className="w-11 sm:w-20" />
-            <col className="w-18 sm:w-28" />
-            <col className="w-22 sm:w-32" />
+            <col className="w-10 sm:w-20" />
+            <col className="w-16 min-[390px]:w-18 sm:w-28" />
+            <col className="w-19 min-[390px]:w-22 sm:w-32" />
           </colgroup>
           <thead className="text-xs text-muted">
             <tr className="border-b border-line">
@@ -95,7 +120,7 @@ export function Standings() {
               <tr
                 key={player.name}
                 onClick={() => openPopup("player", player.name)}
-                className="h-9 cursor-pointer border-b border-line transition-colors duration-100 hover:bg-soft"
+                className="h-11 sm:h-9 cursor-pointer border-b border-line transition-colors duration-100 hover:bg-soft"
               >
                 <td className="text-muted">{player.rank}</td>
                 <td>
@@ -124,9 +149,7 @@ export function Standings() {
         </table>
       ) : (
         <p className="py-24 text-center text-muted">
-          {players.length
-            ? `Nobody has played ${minGames} games`
-            : "No games yet"}
+          {players.length ? "No players match these filters" : "No games yet"}
         </p>
       )}
       {pager}
