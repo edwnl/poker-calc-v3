@@ -1,6 +1,6 @@
 # Poker
 
-Settles poker games in AUD and tracks results over time. Anyone can view. Only the admin can add, edit or delete.
+Settles poker games in AUD and tracks results over time. Anyone can view results and use the calculator. Saving, editing and deleting games takes the admin password.
 
 Next.js, MongoDB and Docker Compose.
 
@@ -42,7 +42,7 @@ Leave `CLOUD_MONGODB_URI` blank for development, so test games never reach the r
 ## How the data is kept safe
 
 - The app reads from and writes to MongoDB in Docker Compose.
-- After every save, and on every start, all data is copied to the cloud database. If that fails, it retries every minute. Admins see the backup status on the Groups page.
+- After every save, and on every start, all data is copied to the cloud database. If that fails, it retries every minute. Admins see the backup status in the Admin popup.
 - If the local database is empty on start, it is restored from the cloud. If the cloud can't be reached then, the app shows an error instead of starting empty.
 - Copies only add or update. Deleted games are hidden, not erased: remove `deletedAt` from the game in the database to bring one back.
 
