@@ -43,7 +43,7 @@ export function Settlement({
               <td className="pl-3 text-right text-muted">
                 {money(player.cashOut)}
               </td>
-              <td className="pl-3 text-right font-medium">
+              <td className="pl-3 text-right font-medium whitespace-nowrap">
                 <Amount cents={net(player)} />
               </td>
             </tr>
