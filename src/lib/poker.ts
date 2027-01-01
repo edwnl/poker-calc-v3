@@ -99,6 +99,9 @@ export function requests(players: Player[]) {
   }));
 }
 
+/** An average over fewer games says little, so there is none. */
+const AVERAGE_MIN_GAMES = 5;
+
 /** Ranks every player with their stats. Takes games oldest first. */
 export function standings(games: Game[]) {
   const players = new Map<string, { name: string; history: Entry[] }>();
@@ -126,7 +129,8 @@ export function standings(games: Game[]) {
         total,
         buyIn,
         games: history.length,
-        average: total / history.length,
+        average:
+          history.length < AVERAGE_MIN_GAMES ? null : total / history.length,
         winRate: results.filter((r) => r > 0).length / history.length,
         roi: buyIn ? total / buyIn : 0,
         best: Math.max(...results),

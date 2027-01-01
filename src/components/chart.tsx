@@ -27,6 +27,20 @@ const LINE = {
   vectorEffect: "non-scaling-stroke",
 } as const;
 
+/** The shape of a player's running total, small enough for a table row. */
+export function Sparkline({ totals }: { totals: number[] }) {
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      className={`block h-5 w-full overflow-visible ${resultColor(totals.at(-1) ?? 0)}`}
+    >
+      <path d={plot(totals).path} strokeWidth={1.5} {...LINE} />
+    </svg>
+  );
+}
+
 /** A player's running total. Point at a game, or use the arrow keys, to see it. */
 export function ResultChart({
   history,
