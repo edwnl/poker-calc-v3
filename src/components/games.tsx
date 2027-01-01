@@ -92,7 +92,7 @@ export function Games() {
             type="button"
             aria-pressed={archiveOpen}
             onClick={() => setShowArchive(!showArchive)}
-            className="btn aria-pressed:bg-soft"
+            className="btn shrink-0 aria-pressed:bg-soft"
           >
             Archive ({archived.length})
           </button>
