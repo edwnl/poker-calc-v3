@@ -7,12 +7,3 @@ export const resultColor = (cents: number) =>
 export function Amount({ cents }: { cents: number }) {
   return <span className={resultColor(cents)}>{signedMoney(cents)}</span>;
 }
-
-/** Players with too few games have no average. */
-export function Average({ cents }: { cents: number | null }) {
-  return cents === null ? (
-    <span className="text-muted">-</span>
-  ) : (
-    <Amount cents={Math.round(cents)} />
-  );
-}

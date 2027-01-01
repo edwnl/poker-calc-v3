@@ -27,6 +27,35 @@ const LINE = {
   vectorEffect: "non-scaling-stroke",
 } as const;
 
+/** Green above $0 and red below. Each half shows only its part of the line. */
+function ResultLine({ totals, width }: { totals: number[]; width: number }) {
+  const { y, path, high, low } = plot(totals);
+  const zero = y(0);
+  const half = (top: number, height: number, color: string) => (
+    // The wider box leaves room for the thickness of the line.
+    <svg
+      x={-10}
+      y={top}
+      width={120}
+      height={height}
+      viewBox={`-10 ${top} 120 ${height}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      className={color}
+    >
+      <path d={path} strokeWidth={width} {...LINE} />
+    </svg>
+  );
+  if (low === 0 && high > 0) return half(-20, 140, "text-win");
+  if (high === 0) return half(-20, 140, "text-loss");
+  return (
+    <>
+      {half(-20, zero + 20, "text-win")}
+      {half(zero, 120 - zero, "text-loss")}
+    </>
+  );
+}
+
 /** The shape of a player's running total, small enough for a table row. */
 export function Sparkline({ totals }: { totals: number[] }) {
   return (
@@ -34,9 +63,9 @@ export function Sparkline({ totals }: { totals: number[] }) {
       viewBox="0 0 100 100"
       preserveAspectRatio="none"
       aria-hidden="true"
-      className={`block h-5 w-full max-w-40 overflow-visible ${resultColor(totals.at(-1) ?? 0)}`}
+      className="block h-5 w-full max-w-40 overflow-visible"
     >
-      <path d={plot(totals).path} strokeWidth={1.5} {...LINE} />
+      <ResultLine totals={totals} width={1.5} />
     </svg>
   );
 }
@@ -50,11 +79,12 @@ export function ResultChart({
   summary: ReactNode;
 }) {
   const [active, setActive] = useState<number | null>(null);
-  const { x, y, path, high, low } = plot(history.map((entry) => entry.total));
+  const totals = history.map((entry) => entry.total);
+  const { x, y, high, low } = plot(totals);
   const index = active ?? history.length - 1;
   const point = history[index];
   const zero = y(0);
-  const color = resultColor(history.at(-1)?.total ?? 0);
+  const color = resultColor(point.total);
 
   function track(event: PointerEvent<HTMLElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -101,9 +131,9 @@ export function ResultChart({
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           aria-hidden="true"
-          className={`absolute inset-0 size-full animate-reveal overflow-visible ${color}`}
+          className="absolute inset-0 size-full animate-reveal overflow-visible"
         >
-          <path d={path} strokeWidth={2} {...LINE} />
+          <ResultLine totals={totals} width={2} />
         </svg>
         {active !== null && (
           <div

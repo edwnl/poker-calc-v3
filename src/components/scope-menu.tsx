@@ -1,9 +1,10 @@
 "use client";
 
 import { Check, ChevronDown } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { saveGroup } from "@/app/actions";
 import { count, type Game, type Group, standings } from "@/lib/poker";
+import { useMenu } from "@/lib/use-menu";
 import { LIFETIME, useApp } from "./app";
 
 const describe = (games: Game[]) =>
@@ -14,23 +15,7 @@ const describe = (games: Game[]) =>
 /** Switches between groups and the lifetime view. */
 export function ScopeMenu({ onPick }: { onPick: (id: string) => void }) {
   const { groups, games, group, admin } = useApp();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: Event) => {
-      const outside = !ref.current?.contains(event.target as Node);
-      const escaped = event instanceof KeyboardEvent && event.key === "Escape";
-      if (escaped || (outside && event.type === "pointerdown")) setOpen(false);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [open]);
+  const { open, setOpen, ref } = useMenu();
 
   function pick(id: string) {
     setOpen(false);

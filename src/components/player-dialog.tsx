@@ -11,7 +11,7 @@ import {
   type PlayerStats,
   percent,
 } from "@/lib/poker";
-import { Amount, Average } from "./amount";
+import { Amount } from "./amount";
 import { useApp } from "./app";
 import { ResultChart } from "./chart";
 import { Dialog } from "./dialog";
@@ -27,7 +27,7 @@ export function PlayerDialog({ player }: { player: PlayerStats }) {
   const stats = [
     {
       label: "Average per game",
-      value: <Average cents={player.average} />,
+      value: <Amount cents={Math.round(player.average)} />,
     },
     { label: "Win rate", value: percent(player.winRate) },
     { label: "Best game", value: <Amount cents={player.best} /> },
