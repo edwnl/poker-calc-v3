@@ -12,6 +12,7 @@ import {
 import { remember } from "@/lib/remember";
 import { AdminDialog } from "./admin";
 import { Calculator } from "./calculator";
+import { FlowPage } from "./flow";
 import { GameDialog } from "./game-dialog";
 import { Games } from "./games";
 import { Link } from "./link";
@@ -51,11 +52,13 @@ export function useApp() {
 }
 
 // /, /lifetime or /groups/:id, then an optional tab
-const ROUTE = /^\/(?:(lifetime)|groups\/([^/]+))?(?:\/(games|calculator))?$/;
+const ROUTE =
+  /^\/(?:(lifetime)|groups\/([^/]+))?(?:\/(games|flow|calculator))?$/;
 
 const TABS = [
   { label: "Standings", path: "" },
   { label: "Games", path: "/games" },
+  { label: "Flow", path: "/flow" },
   { label: "Calculator", path: "/calculator" },
 ];
 
@@ -161,6 +164,7 @@ export function App({ remembered, ...props }: Props) {
         {!found && <p className="py-24 text-center text-muted">Nothing here</p>}
         {found && tab === "" && <Standings key={scope} />}
         {found && tab === "games" && <Games key={scope} />}
+        {found && tab === "flow" && <FlowPage key={scope} />}
         {/* Stays mounted, so half-entered games survive a look around. */}
         <div hidden={!found || tab !== "calculator" || Boolean(editing)}>
           <Calculator />

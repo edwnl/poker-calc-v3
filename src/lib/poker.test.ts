@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   describeChanges,
+  type Game,
   matchPlayer,
   mergePlayers,
+  moneyFlow,
   net,
   parseMoney,
   settle,
@@ -101,5 +103,30 @@ test("describes edits", () => {
     "Title: Old → New",
     "Tim → Tim Han",
     "Ann in: $25.00 → $20.00",
+  ]);
+});
+
+test("adds up payouts between players", () => {
+  const game = (...results: [string, number][]) =>
+    ({
+      players: results.map(([name, net]) => ({
+        name,
+        buyIn: 5000,
+        cashOut: 5000 + net,
+      })),
+    }) as Game;
+  const games = [
+    game(["Ann", 3000], ["Bob", -3000]),
+    game(["ann", 1000], ["Bob", -500], ["Cat", -500]),
+    game(["Bob", 200], ["Dan", -200]),
+  ];
+  const everyone = moneyFlow(games, 10);
+  assert.deepEqual(everyone.received, [
+    { name: "ann", total: 4000 },
+    { name: "Bob", total: 200 },
+  ]);
+  assert.deepEqual(moneyFlow(games, 2).paid, [
+    { name: "Bob", total: 3500 },
+    { name: "2 others", total: 700 },
   ]);
 });

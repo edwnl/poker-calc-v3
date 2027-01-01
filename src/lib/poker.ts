@@ -99,6 +99,61 @@ export function requests(players: Player[]) {
   }));
 }
 
+/**
+ * Adds up the payouts of every game between each pair of players. Those who
+ * moved the least money are grouped together when there are too many.
+ */
+export function moneyFlow(games: Game[], maxPlayers: number) {
+  const names = new Map<string, string>(); // the latest spelling
+  const moved = new Map<string, number>();
+  const payouts = games.flatMap((game) => settle(mergePlayers(game.players)));
+  for (const { from, to, amount } of payouts) {
+    for (const name of [from, to]) {
+      names.set(nameKey(name), name);
+      moved.set(nameKey(name), (moved.get(nameKey(name)) ?? 0) + amount);
+    }
+  }
+  const ranked = [...moved].sort((a, b) => b[1] - a[1]).map(([key]) => key);
+  const grouped = new Set(
+    ranked.length > maxPlayers + 1 ? ranked.slice(maxPlayers) : [],
+  );
+  const others = `${grouped.size} others`;
+  const label = (name: string) =>
+    grouped.has(nameKey(name)) ? others : (names.get(nameKey(name)) ?? name);
+
+  const pairs = new Map<string, Transfer>();
+  const paid = new Map<string, number>();
+  const received = new Map<string, number>();
+  for (const payout of payouts) {
+    const [from, to] = [label(payout.from), label(payout.to)];
+    const { amount } = payout;
+    const key = JSON.stringify([from, to]);
+    pairs.set(key, {
+      from,
+      to,
+      amount: (pairs.get(key)?.amount ?? 0) + amount,
+    });
+    paid.set(from, (paid.get(from) ?? 0) + amount);
+    received.set(to, (received.get(to) ?? 0) + amount);
+  }
+
+  const rank = (totals: Map<string, number>) =>
+    [...totals]
+      .map(([name, total]) => ({ name, total }))
+      .sort(
+        (a, b) =>
+          Number(a.name === others) - Number(b.name === others) ||
+          b.total - a.total,
+      );
+  return {
+    paid: rank(paid),
+    received: rank(received),
+    transfers: [...pairs.values()],
+  };
+}
+
+export type Flow = ReturnType<typeof moneyFlow>;
+
 /** Ranks every player with their stats. Takes games oldest first. */
 export function standings(games: Game[]) {
   const players = new Map<string, { name: string; history: Entry[] }>();
