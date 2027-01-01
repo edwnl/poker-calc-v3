@@ -21,6 +21,7 @@ import {
   renameGroup,
   saveAliases,
 } from "@/lib/db";
+import { notifyWinners } from "@/lib/discord";
 import {
   describeChanges,
   isAmount,
@@ -41,6 +42,7 @@ export type GameDetails = {
 };
 
 export type GameInput = GameDetails & {
+  sendDiscord?: boolean;
   id?: string; // set when editing
   rows: {
     name: string;
@@ -97,7 +99,9 @@ export async function importLedger(link: string) {
   return fetchLedger(String(link));
 }
 
-export async function saveGame(input: GameInput): Promise<Result> {
+export async function saveGame(
+  input: GameInput,
+): Promise<Result & { delivery?: string[] }> {
   if (!(await isAdmin())) return SIGNED_OUT;
   const existing = input.id ? await getGame(String(input.id)) : null;
   if (input.id && !existing) return { error: "That game no longer exists." };
@@ -156,6 +160,9 @@ export async function saveGame(input: GameInput): Promise<Result> {
     ),
   );
   saved();
+  if (!existing && input.sendDiscord === true) {
+    return { id, delivery: await notifyWinners(game) };
+  }
   return { id };
 }
 

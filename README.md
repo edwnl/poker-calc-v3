@@ -52,3 +52,26 @@ Don't edit the cloud copy by hand. The next copy overwrites it.
 ## Checks
 
 `npm run check` (lint and formatting), `npm run typecheck`, `npm test` and `npm run build` all run in CI. `npm run format` fixes formatting.
+
+## Optional Discord settlement messages
+
+Set these server variables in Dokploy or your local environment and restart the app.
+
+- `DISCORD_TOKEN` is a Discord bot token. Keep it private.
+- `DISCORD_GROUP_ID` is the poker group ID from `/groups/<id>`, not the Discord server ID.
+- `DISCORD_PLAYERS` is a single line of JSON keyed by saved player name, for example
+  `{"Alice":{"discord":"123456789012345678"},"Bob":{"beem":"bob"},"Cam":{"payid":true}}`.
+
+Verify IDs with consenting players. Use bare Beem handles, never bank details.
+Update the mapping when renaming players. Use only your own Discord ID on a
+test database for the first test. The bot and recipient should share a server
+with DMs enabled.
+
+Review the payouts and check the Discord option when saving a new game as
+admin. Edits and restores never send messages. Each linked winner gets their
+own breakdown. Unmapped payers are manual. PayID winners use PayID for all
+payers. Beem links include only Beem amounts. Correct the equal shares and
+check the amounts before submitting a split.
+
+The receipt reports delivery after the game is saved. Check unconfirmed
+messages directly and do not save again to retry. Delivery does not confirm payment.
