@@ -49,14 +49,13 @@ export function Standings() {
       />
       {players.length ? (
         <table className="w-full table-fixed text-sm tabular-nums">
-          {/* The graph takes the spare width, except on phones. */}
           <colgroup>
             <col className="w-6 sm:w-10" />
-            <col className="sm:w-44" />
+            <col className="sm:w-1/4" />
             <col className="w-10 sm:w-auto" />
-            <col className="w-11 sm:w-24" />
-            <col className="w-17 sm:w-28" />
-            <col className="w-22 sm:w-32" />
+            <col className="w-11 sm:w-[12%]" />
+            <col className="w-17 sm:w-[16%]" />
+            <col className="w-22 sm:w-[16%]" />
           </colgroup>
           <thead className="text-xs text-muted">
             <tr className="border-b border-line">
@@ -105,7 +104,7 @@ export function Standings() {
                     {player.name}
                   </button>
                 </td>
-                <td className="pl-1.5 sm:px-6">
+                <td className="pl-1.5 sm:pl-0">
                   <Sparkline
                     totals={player.history.map((entry) => entry.total)}
                   />

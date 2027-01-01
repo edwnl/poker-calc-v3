@@ -34,7 +34,7 @@ export function Sparkline({ totals }: { totals: number[] }) {
       viewBox="0 0 100 100"
       preserveAspectRatio="none"
       aria-hidden="true"
-      className={`block h-5 w-full overflow-visible ${resultColor(totals.at(-1) ?? 0)}`}
+      className={`block h-5 w-full max-w-40 overflow-visible ${resultColor(totals.at(-1) ?? 0)}`}
     >
       <path d={plot(totals).path} strokeWidth={1.5} {...LINE} />
     </svg>

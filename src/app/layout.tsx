@@ -1,6 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { App } from "@/components/app";
 import { isAdmin } from "@/lib/auth";
 import { backupStatus, formatDate, formatDay, getData } from "@/lib/db";
@@ -16,6 +16,15 @@ export const metadata: Metadata = {
   description: "Poker results and payouts",
   robots: { index: false, follow: false },
 };
+
+/**
+ * Stops iPhones from zooming into a field when it is tapped. They still allow
+ * pinching, but other phones wouldn't, so only iPhones get this.
+ */
+export async function generateViewport(): Promise<Viewport> {
+  const device = (await headers()).get("user-agent") ?? "";
+  return device.includes("iPhone") ? { maximumScale: 1 } : {};
+}
 
 /** Loads the data once. The app then handles every page in the browser. */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
