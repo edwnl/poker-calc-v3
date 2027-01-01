@@ -4,15 +4,27 @@ import {
   type Db,
   MongoClient,
 } from "mongodb";
-import { type Alias, type Game, type Group, nameKey } from "./poker";
+import {
+  type Alias,
+  type Game,
+  type Group,
+  mergePlayers,
+  nameKey,
+} from "./poker";
 
 type GroupDoc = Omit<Group, "id"> & { _id: string; createdAt: Date };
 
-type GameDoc = Omit<Game, "id" | "date"> & {
-  _id: string;
+type GameState = Pick<Game, "groupId" | "number" | "title" | "players"> & {
   createdAt: Date;
-  /** Deleted games stay in the database, so nothing is ever lost. */
+  links?: string[];
+  /** Archived games stay in the database, so nothing is ever lost. */
   deletedAt?: Date;
+};
+
+type GameDoc = GameState & {
+  _id: string;
+  /** What the game looked like before each edit, oldest first. */
+  versions?: (GameState & { replacedAt: Date; note: string })[];
 };
 
 type State = {
@@ -114,8 +126,6 @@ export function backup() {
 
 export const backupStatus = () => state.backup;
 
-const live = { deletedAt: { $exists: false } };
-
 const day = new Intl.DateTimeFormat("en-AU", {
   day: "numeric",
   month: "short",
@@ -125,46 +135,74 @@ const day = new Intl.DateTimeFormat("en-AU", {
 
 export const formatDate = (date: Date) => day.format(date);
 
+const time = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Australia/Sydney",
+});
+
+export const formatTime = (date: Date) => time.format(date);
+
+const isoDay = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  timeZone: "Australia/Sydney",
+});
+
+/** As yyyy-mm-dd. */
+export const formatDay = (date: Date) => isoDay.format(date);
+
 /**
  * Everything the app shows. It is small, so the browser gets it all at once and
  * moving around needs no more requests. Newest groups first, oldest games first.
  */
 export async function getData() {
   const { groups, games } = await getCollections();
-  const [groupDocs, gameDocs] = await Promise.all([
+  const [groupDocs, allGames] = await Promise.all([
     groups.find().toArray(),
-    games.find(live).sort({ createdAt: 1 }).toArray(),
+    games
+      .find({}, { projection: { versions: 0 } })
+      .sort({ createdAt: 1, number: 1 })
+      .toArray(),
   ]);
+  const gameDocs = allGames.filter((game) => !game.deletedAt);
   const active = new Map(groupDocs.map((g) => [g._id, g.createdAt]));
   for (const game of gameDocs) active.set(game.groupId, game.createdAt);
   return {
     groups: groupDocs
       .sort((a, b) => Number(active.get(b._id)) - Number(active.get(a._id)))
       .map(({ _id, name, aliases }): Group => ({ id: _id, name, aliases })),
-    games: gameDocs.map(
-      ({ _id, groupId, number, title, createdAt, players }): Game => ({
-        id: _id,
-        groupId,
-        number,
-        title,
-        players,
-        date: formatDate(createdAt),
-      }),
-    ),
+    games: gameDocs.map(toGame),
+    archive: allGames.filter((game) => game.deletedAt).map(toGame),
   };
 }
+
+const toGame = (doc: GameDoc): Game => ({
+  id: doc._id,
+  groupId: doc.groupId,
+  number: doc.number,
+  title: doc.title,
+  players: doc.players,
+  links: doc.links ?? [],
+  date: formatDate(doc.createdAt),
+  day: formatDay(doc.createdAt),
+});
 
 export async function getGroup(id: string) {
   return (await getCollections()).groups.findOne({ _id: id });
 }
 
-/** Every name used in a group. */
+/** Every name in use, with the group's own spelling first. */
 export async function getPlayerNames(groupId: string): Promise<string[]> {
   const { games } = await getCollections();
-  return games.distinct("players.name", { groupId, ...live });
+  const own: string[] = await games.distinct("players.name", { groupId });
+  return [...own, ...(await games.distinct("players.name"))];
 }
 
-/** Numbers count up within a group. Deleted games keep theirs. */
+/** Numbers count up within a group. Archived games keep theirs. */
 export async function getNextNumber(groupId: string) {
   const { games } = await getCollections();
   const last = await games.findOne({ groupId }, { sort: { number: -1 } });
@@ -186,13 +224,50 @@ export async function insertGame(game: GameDoc) {
   await (await getCollections()).games.insertOne(game);
 }
 
-export async function updateGame(
-  id: string,
-  changes: Partial<Pick<GameDoc, "title" | "players" | "deletedAt">>,
+export async function getGame(id: string) {
+  return (await getCollections()).games.findOne({ _id: id });
+}
+
+/** Changes a game and keeps what it was before. */
+export async function changeGame(
+  { _id, versions, ...before }: GameDoc,
+  changes: Partial<GameState>,
+  note: string,
 ) {
-  const { games } = await getCollections();
-  const result = await games.updateOne({ _id: id, ...live }, { $set: changes });
-  return result.matchedCount > 0;
+  const { deletedAt, ...set } = changes;
+  const restoring = "deletedAt" in changes && !deletedAt;
+  await (await getCollections()).games.updateOne(
+    { _id },
+    {
+      $set: deletedAt ? { ...set, deletedAt } : set,
+      ...(restoring && { $unset: { deletedAt: "" } }),
+      $push: { versions: { ...before, replacedAt: new Date(), note } },
+    },
+  );
+}
+
+/** Renames a player in one group, or everywhere. Same names become one. */
+export async function renamePlayer(from: string, to: string, groupId?: string) {
+  const { groups, games } = await getCollections();
+  const isPlayer = (name: string) => nameKey(name) === nameKey(from);
+  const rename = (name: string) => (isPlayer(name) ? to : name);
+
+  for (const game of await games.find(groupId ? { groupId } : {}).toArray()) {
+    if (!game.players.some((p) => isPlayer(p.name))) continue;
+    const players = mergePlayers(
+      game.players.map((p) => ({ ...p, name: rename(p.name) })),
+    );
+    await changeGame(game, { players }, `Renamed ${from} to ${to}`);
+  }
+  for (const group of await groups
+    .find(groupId ? { _id: groupId } : {})
+    .toArray()) {
+    const aliases = group.aliases.map((alias) => ({
+      ...alias,
+      playerName: rename(alias.playerName),
+    }));
+    await groups.updateOne({ _id: group._id }, { $set: { aliases } });
+  }
 }
 
 /** Remembers which player each PokerNow name belongs to. Newest wins. */

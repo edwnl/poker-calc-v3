@@ -3,7 +3,7 @@ import { Poppins } from "next/font/google";
 import { cookies } from "next/headers";
 import { App } from "@/components/app";
 import { isAdmin } from "@/lib/auth";
-import { backupStatus, formatDate, getData } from "@/lib/db";
+import { backupStatus, formatDate, formatDay, getData } from "@/lib/db";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -20,16 +20,18 @@ export const metadata: Metadata = {
 /** Loads the data once. The app then handles every page in the browser. */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const remembered = (await cookies()).get("group")?.value;
-  const data = await getData();
+  const admin = await isAdmin();
+  const { archive, ...data } = await getData();
   return (
     <html lang="en-AU" className={`${poppins.variable} antialiased`}>
       <body className="min-h-dvh font-sans">
         <App
           {...data}
-          admin={await isAdmin()}
+          admin={admin}
+          archive={admin ? archive : []}
           backup={backupStatus()}
           remembered={remembered}
-          today={formatDate(new Date())}
+          today={{ date: formatDate(new Date()), day: formatDay(new Date()) }}
         />
         {children}
       </body>

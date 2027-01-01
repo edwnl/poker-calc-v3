@@ -15,7 +15,9 @@ export type Game = {
   groupId: string;
   number: number;
   title: string;
-  date: string;
+  date: string; // to show
+  day: string; // to edit, as yyyy-mm-dd
+  links: string[]; // PokerNow
   players: Player[];
 };
 /** One game from one player's point of view. */
@@ -84,6 +86,19 @@ export function settle(players: Player[]): Transfer[] {
   return transfers;
 }
 
+/** The same payments, grouped by who asks for them. */
+export function requests(players: Player[]) {
+  const groups = new Map<string, Transfer[]>();
+  for (const transfer of settle(players)) {
+    groups.set(transfer.to, [...(groups.get(transfer.to) ?? []), transfer]);
+  }
+  return [...groups].map(([to, transfers]) => ({
+    to,
+    transfers,
+    total: sum(transfers.map((t) => t.amount)),
+  }));
+}
+
 /** Ranks every player with their stats. Takes games oldest first. */
 export function standings(games: Game[]) {
   const players = new Map<string, { name: string; history: Entry[] }>();
@@ -124,7 +139,7 @@ export function standings(games: Game[]) {
 
 export type PlayerStats = ReturnType<typeof standings>[number];
 
-/** Picks the player a PokerNow account belongs to. Remembered matches win. */
+/** Finds the player a PokerNow account belongs to. Remembered matches win. */
 export function matchPlayer(
   nicknames: string[],
   aliases: Alias[],
@@ -140,7 +155,57 @@ export function matchPlayer(
     const known = findName(nickname, knownNames);
     if (known) return known;
   }
-  return nicknames[0];
+}
+
+type Details = Pick<Game, "title" | "date" | "links" | "players"> & {
+  group: string;
+};
+
+/** Says in words what an edit changed. */
+export function describeChanges(before: Details, after: Details) {
+  const changes: string[] = [];
+  const compare = (label: string, from: string, to: string) => {
+    if (from !== to) changes.push(`${label}: ${from} → ${to}`);
+  };
+  compare("Title", before.title, after.title);
+  compare("Group", before.group, after.group);
+  compare("Date", before.date, after.date);
+  if (before.links.join() !== after.links.join()) {
+    changes.push("PokerNow link changed");
+  }
+
+  const without = (from: Player[], other: Player[]) =>
+    from.filter(
+      (p) =>
+        !findName(
+          p.name,
+          other.map((o) => o.name),
+        ),
+    );
+  const added = without(after.players, before.players);
+  for (const player of without(before.players, after.players)) {
+    const same = added.findIndex(
+      (p) => p.buyIn === player.buyIn && p.cashOut === player.cashOut,
+    );
+    if (same >= 0) {
+      changes.push(`${player.name} → ${added.splice(same, 1)[0].name}`);
+    } else {
+      changes.push(`Removed ${player.name}`);
+    }
+  }
+  for (const { name, buyIn, cashOut } of added) {
+    changes.push(`Added ${name}: ${money(buyIn)} in, ${money(cashOut)} out`);
+  }
+  for (const player of after.players) {
+    const old = before.players.find(
+      (p) => nameKey(p.name) === nameKey(player.name),
+    );
+    if (!old) continue;
+    compare("Name", old.name, player.name);
+    compare(`${player.name} in`, money(old.buyIn), money(player.buyIn));
+    compare(`${player.name} out`, money(old.cashOut), money(player.cashOut));
+  }
+  return changes;
 }
 
 const aud = new Intl.NumberFormat("en-AU", {

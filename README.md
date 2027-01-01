@@ -44,7 +44,8 @@ Leave `CLOUD_MONGODB_URI` blank for development, so test games never reach the r
 - The app reads from and writes to MongoDB in Docker Compose.
 - After every save, and on every start, all data is copied to the cloud database. If that fails, it retries every minute. Admins see the backup status in the Admin popup.
 - If the local database is empty on start, it is restored from the cloud. If the cloud can't be reached then, the app shows an error instead of starting empty.
-- Copies only add or update. Deleted games are hidden, not erased: remove `deletedAt` from the game in the database to bring one back.
+- Copies only add or update. Deleted games move to an archive, where admins can restore them.
+- Every edit keeps the version before it. Admins can see what changed, and restore any version, from the game's history.
 
 Don't edit the cloud copy by hand. The next copy overwrites it.
 

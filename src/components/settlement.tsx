@@ -1,8 +1,7 @@
-import { ArrowRight } from "lucide-react";
-import { money, net, type Player, settle, sum } from "@/lib/poker";
+import { money, net, type Player, requests, sum } from "@/lib/poker";
 import { Amount } from "./amount";
 
-/** Who pays whom, next to everyone's result. Takes merged players. */
+/** Everyone's result, then who requests what. Takes merged players. */
 export function Settlement({
   players,
   onPlayer,
@@ -10,35 +9,9 @@ export function Settlement({
   players: Player[];
   onPlayer?: (name: string) => void;
 }) {
-  const transfers = settle(players);
+  const groups = requests(players);
   return (
     <div className="grid items-start gap-8 md:grid-cols-2">
-      <section>
-        <h3 className="mb-2 text-xs text-muted">Payouts</h3>
-        {transfers.length ? (
-          <ul className="rounded-xl border border-line px-4 text-sm">
-            {transfers.map(({ from, to, amount }) => (
-              <li
-                key={`${from}>${to}`}
-                className="flex h-10 items-center gap-2 border-b border-line last:border-0"
-              >
-                <span className="truncate">{from}</span>
-                <ArrowRight
-                  size={14}
-                  aria-label="pays"
-                  className="shrink-0 text-muted"
-                />
-                <span className="truncate">{to}</span>
-                <span className="ml-auto pl-2 font-medium tabular-nums">
-                  {money(amount)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted">All square</p>
-        )}
-      </section>
       <table className="w-full text-sm tabular-nums">
         <thead className="text-xs text-muted">
           <tr className="border-b border-line">
@@ -89,6 +62,33 @@ export function Settlement({
           </tr>
         </tfoot>
       </table>
+      <section>
+        <h3 className="mb-2 text-xs text-muted">Payouts</h3>
+        <div className="space-y-3 text-sm">
+          {groups.map(({ to, total, transfers }) => (
+            <div key={to} className="rounded-xl border border-line px-4 py-1">
+              <p className="flex h-9 items-center justify-between gap-3 font-medium">
+                <span className="truncate">{to} requests</span>
+                <span className="tabular-nums">{money(total)}</span>
+              </p>
+              <ul>
+                {transfers.map(({ from, amount }) => (
+                  <li
+                    key={from}
+                    className="flex h-8 items-center justify-between gap-3 border-t border-line text-muted"
+                  >
+                    <span className="truncate">from {from}</span>
+                    <span className="text-fg tabular-nums">
+                      {money(amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {!groups.length && <p className="text-muted">All square</p>}
+        </div>
+      </section>
     </div>
   );
 }

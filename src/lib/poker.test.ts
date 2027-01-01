@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  describeChanges,
   matchPlayer,
   mergePlayers,
   net,
@@ -8,7 +9,7 @@ import {
   settle,
   sum,
 } from "./poker.ts";
-import { parseLedger } from "./pokernow.ts";
+import { findLinks, parseLedger } from "./pokernow.ts";
 
 const session = (
   names: string[],
@@ -18,19 +19,18 @@ const session = (
 ) => ({ names, buyInSum, buyOutSum, inGame });
 
 test("imports a ledger, merges accounts and settles it", () => {
-  const { accounts, inCents } = parseLedger({
+  const accounts = parseLedger({
     playersInfos: {
       a: session(["Ann"], 2500, 0, 9000),
       b: session(["bobby2", "bobby"], 5000, 1000),
       c: session(["Bob"], 2500, 0),
     },
   });
-  assert.equal(inCents, true);
 
   const aliases = [{ pokerNowName: "Bobby", playerName: "Bob" }];
   const players = mergePlayers(
     accounts.map((a) => ({
-      name: matchPlayer(a.nicknames, aliases, ["Ann", "Bob"]),
+      name: matchPlayer(a.nicknames, aliases, ["Ann", "Bob"]) ?? "",
       buyIn: a.buyIn,
       cashOut: a.cashOut,
     })),
@@ -59,4 +59,47 @@ test("reads typed amounts", () => {
   assert.equal(parseMoney(""), 0);
   assert.equal(parseMoney("-5"), null);
   assert.equal(parseMoney("1.2345"), null);
+});
+
+test("finds links inside messages", () => {
+  assert.deepEqual(
+    findLinks(
+      "Join my poker game on Poker Now https://www.pokernow.com/games/pgl-vvFfgXNrM-BTAe3jREa6u",
+    ),
+    ["https://www.pokernow.com/games/pgl-vvFfgXNrM-BTAe3jREa6u"],
+  );
+  assert.deepEqual(findLinks("no link here"), []);
+});
+
+test("whole dollar games are read as dollars", () => {
+  const [account] = parseLedger({
+    playersInfos: { a: session(["Ann"], 25, 40) },
+  });
+  assert.equal(account.buyIn, 2500);
+});
+
+test("describes edits", () => {
+  const before = {
+    title: "Old",
+    group: "2027",
+    date: "1 Jan 2027",
+    links: [],
+    players: [
+      { name: "Tim", buyIn: 2500, cashOut: 0 },
+      { name: "Ann", buyIn: 2500, cashOut: 5000 },
+    ],
+  };
+  const after = {
+    ...before,
+    title: "New",
+    players: [
+      { name: "Tim Han", buyIn: 2500, cashOut: 0 },
+      { name: "Ann", buyIn: 2000, cashOut: 5000 },
+    ],
+  };
+  assert.deepEqual(describeChanges(before, after), [
+    "Title: Old → New",
+    "Tim → Tim Han",
+    "Ann in: $25.00 → $20.00",
+  ]);
 });

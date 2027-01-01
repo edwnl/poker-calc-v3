@@ -9,6 +9,7 @@
   --soft: #f5f5f5;
   --win: #15803d;
   --loss: #c81e1e;
+  --warn: #b45309;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +21,7 @@
     --soft: #171717;
     --win: #4ade80;
     --loss: #f87171;
+    --warn: #fbbf24;
   }
 }
 
@@ -31,6 +33,7 @@
   --color-soft: var(--soft);
   --color-win: var(--win);
   --color-loss: var(--loss);
+  --color-warn: var(--warn);
   --font-sans: var(--font-poppins);
 
   --animate-fade: fade 150ms ease-out;

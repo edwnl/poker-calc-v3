@@ -9,7 +9,7 @@ import {
   type PlayerStats,
   standings,
 } from "@/lib/poker";
-import { Admin } from "./admin";
+import { AdminDialog } from "./admin";
 import { Calculator } from "./calculator";
 import { GameDialog } from "./game-dialog";
 import { Games } from "./games";
@@ -24,10 +24,11 @@ export type Backup = "off" | "ok" | "failing";
 type Props = {
   groups: Group[];
   games: Game[];
+  archive: Game[]; // empty unless admin
   admin: boolean;
   backup: Backup;
   remembered?: string;
-  today: string;
+  today: { date: string; day: string };
 };
 
 type AppState = Omit<Props, "remembered"> & {
@@ -36,6 +37,7 @@ type AppState = Omit<Props, "remembered"> & {
   scopeGames: Game[];
   players: PlayerStats[];
   lifetime: PlayerStats[];
+  openAdmin: () => void;
 };
 
 const AppContext = createContext<AppState | null>(null);
@@ -56,11 +58,12 @@ const TABS = [
 ];
 
 export function App({ remembered, ...props }: Props) {
-  const { groups, games } = props;
+  const { groups, games, archive } = props;
   const params = useSearchParams();
   const router = useRouter();
   const route = ROUTE.exec(usePathname());
   const [home, setHome] = useState(remembered);
+  const [showAdmin, setShowAdmin] = useState(false);
 
   // Home opens the last group picked, or else the one that played last.
   const known = (id?: string) =>
@@ -100,16 +103,25 @@ export function App({ remembered, ...props }: Props) {
 
   const found = route && known(scope);
   const player = players.find((p) => p.name === params.get("player"));
-  const game = games.find((g) => g.id === params.get("game"));
+  const game = [...games, ...archive].find((g) => g.id === params.get("game"));
   const editing = games.find((g) => g.id === params.get("edit"));
   const title = game
     ? `#${game.number} ${game.title}`
     : (player?.name ?? group?.name ?? "Lifetime");
 
   return (
-    <AppContext value={{ ...props, group, scopeGames, players, lifetime }}>
+    <AppContext
+      value={{
+        ...props,
+        group,
+        scopeGames,
+        players,
+        lifetime,
+        openAdmin: () => setShowAdmin(true),
+      }}
+    >
       <title>{`${title} · Poker`}</title>
-      <header className="sticky top-0 z-10 border-b border-line bg-bg">
+      <header className="sticky top-0 z-10 bg-bg">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 px-4 sm:h-14 sm:flex-nowrap sm:px-6">
           <ScopeMenu onPick={pickScope} />
           <nav className="order-last flex w-full gap-1 pb-2 text-sm sm:order-none sm:w-auto sm:pb-0">
@@ -130,12 +142,20 @@ export function App({ remembered, ...props }: Props) {
             })}
           </nav>
           <div className="ml-auto">
-            <Admin />
+            <button
+              type="button"
+              onClick={() => setShowAdmin(true)}
+              className={`rounded-lg px-2 py-1.5 text-sm hover:text-fg ${
+                props.admin ? "font-medium" : "text-muted"
+              }`}
+            >
+              Admin
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pt-3 pb-12 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 pt-4 pb-12 sm:pt-6 sm:px-6">
         {!found && <p className="py-24 text-center text-muted">Nothing here</p>}
         {found && tab === "" && <Standings key={scope} />}
         {found && tab === "games" && <Games key={scope} />}
@@ -150,6 +170,7 @@ export function App({ remembered, ...props }: Props) {
 
       {player && <PlayerDialog key={player.name} player={player} />}
       {game && <GameDialog key={game.id} game={game} />}
+      {showAdmin && <AdminDialog onClose={() => setShowAdmin(false)} />}
     </AppContext>
   );
 }

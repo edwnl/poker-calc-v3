@@ -6,6 +6,7 @@ import { openPopup } from "@/lib/navigation";
 import { type Game, mergePlayers, money, net, sum } from "@/lib/poker";
 import { Amount } from "./amount";
 import { useApp } from "./app";
+import { PageHeader } from "./page-header";
 import { usePages } from "./pages";
 
 const PAGE_SIZE = 30;
@@ -21,28 +22,54 @@ function matches(game: Game, query: string) {
 }
 
 export function Games() {
-  const { scopeGames } = useApp();
+  const { admin, archive, group, scopeGames } = useApp();
   const [search, setSearch] = useState("");
+  const [showArchive, setShowArchive] = useState(false);
+  const archived = archive.filter((g) => !group || g.groupId === group.id);
+  const archiveOpen = admin && showArchive;
   const query = useDeferredValue(search.trim().toLowerCase());
-  const found = scopeGames.filter((game) => matches(game, query)).reverse();
+  const found = (archiveOpen ? archived : scopeGames)
+    .filter((game) => matches(game, query))
+    .reverse();
   return (
     <div className="animate-fade">
-      <label className="relative mb-2 block sm:max-w-sm">
-        <Search
-          size={16}
-          className="pointer-events-none absolute inset-y-0 left-3 my-auto text-muted"
-        />
-        <input
-          type="search"
-          aria-label="Search games"
-          placeholder="Player, title or number"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="field pl-9"
-        />
-      </label>
+      <PageHeader
+        title={archiveOpen ? "Archive" : "Games"}
+        description={
+          archiveOpen
+            ? "Deleted games, which don't count towards standings"
+            : `Every game played ${group ? `in ${group.name}` : "in every group"}`
+        }
+      >
+        <div className="flex w-full gap-2 sm:w-auto">
+          <label className="relative block flex-1 sm:w-72">
+            <Search
+              size={16}
+              className="pointer-events-none absolute inset-y-0 left-3 my-auto text-muted"
+            />
+            <input
+              type="search"
+              aria-label="Search games"
+              placeholder="Player, title or number"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="field pl-9"
+            />
+          </label>
+          {admin && (
+            <button
+              type="button"
+              aria-pressed={archiveOpen}
+              onClick={() => setShowArchive(!showArchive)}
+              className="btn aria-pressed:bg-soft"
+            >
+              Archive ({archived.length})
+            </button>
+          )}
+        </div>
+      </PageHeader>
       {found.length ? (
-        <GameTable key={query} games={found} />
+        <GameTable key={`${archiveOpen} ${query}`} games={found} />
       ) : (
         <p className="py-24 text-center text-muted">No games found</p>
       )}

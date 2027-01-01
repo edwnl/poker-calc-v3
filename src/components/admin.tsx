@@ -11,9 +11,9 @@ const BACKUP = {
   off: "Cloud backup is off.",
 };
 
-export function Admin() {
+/** Signs in, or shows the backup status and signs out. */
+export function AdminDialog({ onClose }: { onClose: () => void }) {
   const { admin, backup } = useApp();
-  const [open, setOpen] = useState(false);
   const [wrong, setWrong] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -23,67 +23,54 @@ export function Admin() {
     startTransition(async () => {
       const correct = await login(String(password));
       setWrong(!correct);
-      if (correct) setOpen(false);
+      if (correct) onClose();
     });
   }
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={`rounded-lg px-2 py-1.5 text-sm hover:text-fg ${
-          admin ? "font-medium" : "text-muted"
-        }`}
-      >
-        Admin
-      </button>
-      {open && (
-        <Dialog title="Admin" size="sm:max-w-sm" onClose={() => setOpen(false)}>
-          {admin ? (
-            <div className="space-y-4">
-              <p className="text-sm text-muted">{BACKUP[backup]}</p>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() =>
-                  startTransition(async () => {
-                    await logout();
-                    setOpen(false);
-                  })
-                }
-                className="btn w-full"
-              >
-                Sign out
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={submit} className="space-y-3">
-              <input
-                type="password"
-                name="password"
-                aria-label="Password"
-                placeholder="Password"
-                autoComplete="current-password"
-                required
-                className="field"
-              />
-              <button
-                type="submit"
-                disabled={pending}
-                className="btn btn-primary w-full"
-              >
-                Sign in
-              </button>
-              {wrong && (
-                <p role="alert" className="text-center text-sm">
-                  Wrong password.
-                </p>
-              )}
-            </form>
+    <Dialog title="Admin" size="sm:max-w-sm" onClose={onClose}>
+      {admin ? (
+        <div className="space-y-4">
+          <p className="text-sm text-muted">{BACKUP[backup]}</p>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              startTransition(async () => {
+                await logout();
+                onClose();
+              })
+            }
+            className="btn w-full"
+          >
+            Sign out
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-3">
+          <input
+            type="password"
+            name="password"
+            aria-label="Password"
+            placeholder="Password"
+            autoComplete="current-password"
+            required
+            className="field"
+          />
+          <button
+            type="submit"
+            disabled={pending}
+            className="btn btn-primary w-full"
+          >
+            Sign in
+          </button>
+          {wrong && (
+            <p role="alert" className="text-center text-sm">
+              Wrong password.
+            </p>
           )}
-        </Dialog>
+        </form>
       )}
-    </>
+    </Dialog>
   );
 }

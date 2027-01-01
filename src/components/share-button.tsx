@@ -2,7 +2,7 @@
 
 import { Check, Share } from "lucide-react";
 import { useState } from "react";
-import { money, type Player, settle } from "@/lib/poker";
+import { money, type Player, requests } from "@/lib/poker";
 
 /** Opens the phone's share sheet, or copies where there isn't one. */
 export function ShareButton({
@@ -19,10 +19,13 @@ export function ShareButton({
   async function share() {
     const text = [
       title,
-      ...settle(players).map(
-        ({ from, to, amount }) => `${from} pays ${to} ${money(amount)}`,
+      ...requests(players).map(({ to, total, transfers }) =>
+        [
+          `${to} requests ${money(total)}`,
+          ...transfers.map((t) => `• ${t.from} ${money(t.amount)}`),
+        ].join("\n"),
       ),
-    ].join("\n");
+    ].join("\n\n");
     const url = link ? window.location.href : undefined;
     try {
       if (navigator.share) {

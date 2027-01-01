@@ -6,25 +6,42 @@ import { after } from "next/server";
 import { isAdmin, signIn, signOut } from "@/lib/auth";
 import {
   backup,
+  changeGame,
+  formatDate,
+  formatDay,
+  formatTime,
+  getData,
+  getGame,
   getGroup,
   getNextNumber,
   getPlayerNames,
   insertGame,
   insertGroup,
+  renamePlayer as rename,
   renameGroup,
   saveAliases,
-  updateGame,
 } from "@/lib/db";
-import { isAmount, mergePlayers, nameKey, net, sum } from "@/lib/poker";
-import { fetchLedger } from "@/lib/pokernow";
+import {
+  describeChanges,
+  isAmount,
+  mergePlayers,
+  nameKey,
+  net,
+  sum,
+} from "@/lib/poker";
+import { fetchLedger, findLinks } from "@/lib/pokernow";
 
 type Result = { error: string } | { error?: undefined; id: string };
 
-export type GameInput = {
-  groupId: string;
-  id?: string; // set when editing
+export type GameDetails = {
   title: string;
-  password?: string; // lets anyone who knows it save without signing in first
+  groupId: string;
+  day: string; // yyyy-mm-dd
+  links: string; // any text with PokerNow links in it
+};
+
+export type GameInput = GameDetails & {
+  id?: string; // set when editing
   rows: {
     name: string;
     buyIn: number;
@@ -81,11 +98,11 @@ export async function importLedger(link: string) {
 }
 
 export async function saveGame(input: GameInput): Promise<Result> {
-  if (!(await isAdmin()) && !(await signIn(String(input.password ?? "")))) {
-    return { error: "Wrong password." };
-  }
+  if (!(await isAdmin())) return SIGNED_OUT;
+  const existing = input.id ? await getGame(String(input.id)) : null;
+  if (input.id && !existing) return { error: "That game no longer exists." };
   const group = await getGroup(String(input.groupId));
-  if (!group) return { error: "That group no longer exists." };
+  if (!group) return { error: "Pick a group." };
 
   const title = clean(input.title);
   if (!title) return { error: "Enter a title." };
@@ -103,20 +120,28 @@ export async function saveGame(input: GameInput): Promise<Result> {
     return { error: "Buy-ins and cash-outs must match." };
   }
 
-  const id = clean(input.id) || new ObjectId().toHexString();
-  if (input.id) {
-    if (!(await updateGame(id, { title, players }))) {
-      return { error: "That game no longer exists." };
-    }
+  // Keep the time of day, which orders games, unless the day changes.
+  let createdAt = existing?.createdAt ?? new Date();
+  if (input.day !== formatDay(createdAt)) {
+    createdAt = new Date(`${input.day}T12:00:00+10:00`);
+    if (Number.isNaN(createdAt.getTime())) return { error: "Pick a date." };
+  }
+
+  const moved = existing?.groupId !== group._id;
+  const game = {
+    groupId: group._id,
+    number:
+      existing && !moved ? existing.number : await getNextNumber(group._id),
+    title,
+    createdAt,
+    links: findLinks(String(input.links)),
+    players,
+  };
+  const id = existing?._id ?? new ObjectId().toHexString();
+  if (existing) {
+    await changeGame(existing, game, "Edited");
   } else {
-    await insertGame({
-      _id: id,
-      groupId: group._id,
-      number: await getNextNumber(group._id),
-      title,
-      createdAt: new Date(),
-      players,
-    });
+    await insertGame({ _id: id, ...game });
   }
 
   await saveAliases(
@@ -134,8 +159,64 @@ export async function saveGame(input: GameInput): Promise<Result> {
   return { id };
 }
 
-export async function deleteGame(id: string) {
+/** Moves a game to the archive, or back out of it. */
+export async function archiveGame(id: string, archived: boolean) {
   if (!(await isAdmin())) return;
-  await updateGame(String(id), { deletedAt: new Date() });
+  const game = await getGame(String(id));
+  if (!game || Boolean(game.deletedAt) === archived) return;
+  await changeGame(
+    game,
+    { deletedAt: archived ? new Date() : undefined },
+    archived ? "Deleted" : "Restored from archive",
+  );
+  saved();
+}
+
+export async function renamePlayer(from: string, to: string, groupId?: string) {
+  if (!(await isAdmin())) return SIGNED_OUT;
+  const name = clean(to);
+  if (!name) return { error: "Enter a name." };
+  await rename(String(from), name, groupId && String(groupId));
+  saved();
+  return { name };
+}
+
+/** Every version of a game, newest first. */
+export async function getVersions(id: string) {
+  if (!(await isAdmin())) return [];
+  const game = await getGame(String(id));
+  if (!game) return [];
+  const { groups } = await getData();
+  const { versions = [], ...current } = game;
+  const states = [...versions, current].map((state) => ({
+    title: state.title,
+    group: groups.find((g) => g.id === state.groupId)?.name ?? "",
+    date: formatDate(state.createdAt),
+    links: state.links ?? [],
+    players: state.players,
+  }));
+  return states
+    .map((state, i) => ({
+      index: i,
+      note: i ? versions[i - 1].note : "Original",
+      time: i ? formatTime(versions[i - 1].replacedAt) : "",
+      changes: i ? describeChanges(states[i - 1], state) : [],
+      current: i === versions.length,
+    }))
+    .reverse();
+}
+
+/** Brings back an old version, as a new one. Group and number stay. */
+export async function restoreVersion(id: string, index: number) {
+  if (!(await isAdmin())) return;
+  const game = await getGame(String(id));
+  const version = game?.versions?.[Number(index)];
+  if (!game || !version) return;
+  const { title, createdAt, links = [], players } = version;
+  await changeGame(
+    game,
+    { title, createdAt, links, players },
+    "Restored an older version",
+  );
   saved();
 }
