@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { App } from "@/components/app";
 import { isAdmin } from "@/lib/auth";
 import { backupStatus, formatDate, formatDay, getData } from "@/lib/db";
+import { discordGroup } from "@/lib/discord";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <App
           {...data}
           admin={admin}
+          discordGroupId={admin ? discordGroup() : undefined}
           archive={admin ? archive : []}
           backup={backupStatus()}
           remembered={store.get("group")?.value}

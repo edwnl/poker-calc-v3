@@ -29,6 +29,7 @@ type Props = {
   games: Game[];
   archive: Game[]; // empty unless admin
   admin: boolean;
+  discordGroupId?: string;
   backup: Backup;
   remembered?: string;
   today: { date: string; day: string };
