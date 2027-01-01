@@ -86,7 +86,7 @@ export function ResultChart({
               className="absolute inset-x-0 border-t border-line"
               style={{ top: `${y(line.value)}%` }}
             >
-              <span className="absolute left-full -translate-y-1/2 pl-3 text-[11px] text-muted">
+              <span className="absolute left-full -translate-y-1/2 pl-3 whitespace-nowrap text-[11px] text-muted">
                 {axisLabel(line.value)}
               </span>
             </div>
