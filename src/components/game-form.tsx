@@ -34,9 +34,35 @@ const emptyRow = (): Row => ({
   nicknames: [],
 });
 
-const dollars = (cents: number) => String(cents / 100);
+const dollars = (cents: number) =>
+  (cents / 100).toFixed(Number.isInteger(cents) ? 2 : 3);
 
 const isBlank = (row: Row) => !row.name && !row.buyIn && !row.cashOut;
+
+function AmountField(props: {
+  label: string;
+  short: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="relative">
+      <input
+        aria-label={props.label}
+        placeholder="0.00"
+        inputMode="decimal"
+        autoComplete="off"
+        value={props.value}
+        aria-invalid={parseMoney(props.value) === null}
+        onChange={(event) => props.onChange(event.target.value)}
+        className="field pl-11 text-right tabular-nums aria-invalid:border-fg"
+      />
+      <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-xs text-muted">
+        {props.short}
+      </span>
+    </div>
+  );
+}
 
 export function GameForm({
   groupId,
@@ -213,11 +239,10 @@ export function GameForm({
             const isNew = key && !knownNames.some((n) => nameKey(n) === key);
             const merged =
               key && rows.filter((r) => nameKey(r.name) === key).length > 1;
-            const notes = [
-              row.nicknames.join(", "),
-              isNew && knownNames.length > 0 && "New player",
-              merged && "Merged",
-            ].filter(Boolean);
+            const nicknames = row.nicknames.filter((n) => nameKey(n) !== key);
+            const status = merged
+              ? "Merged"
+              : isNew && knownNames.length > 0 && "New player";
             return (
               <li key={row.id} className="py-4">
                 <div className="grid grid-cols-[1fr_1fr_2.75rem] gap-2 sm:grid-cols-[2fr_1fr_1fr_2.75rem]">
@@ -242,34 +267,27 @@ export function GameForm({
                   >
                     <X size={18} />
                   </button>
-                  <input
-                    aria-label="Buy-in"
-                    placeholder="Buy-in"
-                    inputMode="decimal"
-                    autoComplete="off"
+                  <AmountField
+                    label="Buy-in"
+                    short="In"
                     value={row.buyIn}
-                    aria-invalid={parseMoney(row.buyIn) === null}
-                    onChange={(event) =>
-                      update(row.id, { buyIn: event.target.value })
-                    }
-                    className="field text-right tabular-nums aria-invalid:border-fg"
+                    onChange={(buyIn) => update(row.id, { buyIn })}
                   />
-                  <input
-                    aria-label="Cash-out"
-                    placeholder="Cash-out"
-                    inputMode="decimal"
-                    autoComplete="off"
+                  <AmountField
+                    label="Cash-out"
+                    short="Out"
                     value={row.cashOut}
-                    aria-invalid={parseMoney(row.cashOut) === null}
-                    onChange={(event) =>
-                      update(row.id, { cashOut: event.target.value })
-                    }
-                    className="field text-right tabular-nums aria-invalid:border-fg"
+                    onChange={(cashOut) => update(row.id, { cashOut })}
                   />
                 </div>
-                {notes.length > 0 && (
-                  <p className="mt-2 truncate text-xs text-muted">
-                    {notes.join(" · ")}
+                {(status || nicknames.length > 0) && (
+                  <p className="mt-2 flex gap-2 text-xs text-muted">
+                    {status && (
+                      <span className="shrink-0 font-medium text-fg">
+                        {status}
+                      </span>
+                    )}
+                    <span className="truncate">{nicknames.join(", ")}</span>
                   </p>
                 )}
               </li>
