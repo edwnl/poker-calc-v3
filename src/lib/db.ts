@@ -10,7 +10,7 @@ import {
   type Group,
   mergePlayers,
   nameKey,
-} from "./poker";
+} from "./poker.ts";
 
 type GroupDoc = Omit<Group, "id"> & { _id: string; createdAt: Date };
 
@@ -29,7 +29,8 @@ type GameDoc = GameState & {
 
 type State = {
   db?: Promise<Db>;
-  cloud?: MongoClient;
+  cloud?: Db;
+  lastCloudAccess?: number;
   queue: Promise<void>;
   backup: "off" | "ok" | "failing";
   retry?: NodeJS.Timeout;
@@ -41,6 +42,7 @@ shared.pokerDb ??= { queue: Promise.resolve(), backup: "off" };
 const state = shared.pokerDb;
 
 const RETRY_MS = 60_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const DB_NAME = "poker";
 // Without a socket timeout, a stalled connection would hang backups silently.
 const options = { serverSelectionTimeoutMS: 5_000, socketTimeoutMS: 20_000 };
@@ -50,12 +52,32 @@ const collections = (db: Db) => ({
   games: db.collection<GameDoc>("games"),
 });
 
+/** Atlas pauses free clusters after 30 days without connections. */
+async function keepCloudActive() {
+  const { cloud, lastCloudAccess } = state;
+  if (!cloud) return;
+  if (
+    lastCloudAccess !== undefined &&
+    Date.now() - lastCloudAccess <= 15 * DAY_MS
+  ) {
+    return;
+  }
+
+  try {
+    await cloud.command({ ping: 1 });
+    state.lastCloudAccess = Date.now();
+  } catch (error) {
+    console.error("Cloud keepalive failed, will retry tomorrow:", error);
+  }
+}
+
 /** Adds or updates every document, and never deletes. */
 async function copy<T extends { _id: string }>(
   from: Collection<T>,
   to: Collection<T>,
 ) {
   const docs = (await from.find().toArray()) as T[];
+  if (from.db === state.cloud) state.lastCloudAccess = Date.now();
   if (!docs.length) return;
   await to.bulkWrite(
     docs.map(
@@ -69,6 +91,7 @@ async function copy<T extends { _id: string }>(
         }) as unknown as AnyBulkWriteOperation<T>,
     ),
   );
+  if (to.db === state.cloud) state.lastCloudAccess = Date.now();
 }
 
 async function connect() {
@@ -80,12 +103,16 @@ async function connect() {
   const local = collections(db);
   await local.games.createIndex({ groupId: 1, number: 1 }, { unique: true });
 
-  if (process.env.CLOUD_MONGODB_URI) {
-    state.cloud ??= new MongoClient(process.env.CLOUD_MONGODB_URI, options);
+  const cloudUri = process.env.CLOUD_MONGODB_URI;
+  if (cloudUri) {
+    if (!state.cloud) {
+      state.cloud = new MongoClient(cloudUri, options).db(DB_NAME);
+      setInterval(keepCloudActive, DAY_MS).unref();
+    }
     if (!(await local.groups.findOne())) {
       // New server or lost volume: restore before anyone can save over the
       // backup. Groups go last, as they mark the restore as finished.
-      const cloud = collections(state.cloud.db(DB_NAME));
+      const cloud = collections(state.cloud);
       await copy(cloud.games, local.games);
       await copy(cloud.groups, local.groups);
     }
@@ -110,7 +137,7 @@ export function backup() {
     try {
       const local = await getCollections();
       if (!state.cloud) return;
-      const cloud = collections(state.cloud.db(DB_NAME));
+      const cloud = collections(state.cloud);
       await copy(local.groups, cloud.groups);
       await copy(local.games, cloud.games);
       state.backup = "ok";
