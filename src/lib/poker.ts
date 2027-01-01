@@ -9,7 +9,22 @@ export type Account = {
   cashOut: number;
 };
 
-type GameResult = { number: number; title: string; players: Player[] };
+export type Group = { id: string; name: string; aliases: Alias[] };
+export type Game = {
+  id: string;
+  groupId: string;
+  number: number;
+  title: string;
+  date: string;
+  players: Player[];
+};
+/** One game from one player's point of view. */
+export type Entry = {
+  game: Game;
+  net: number;
+  buyIn: number;
+  total: number; // running total after this game
+};
 
 export const net = (p: Player) => p.cashOut - p.buyIn;
 
@@ -69,34 +84,45 @@ export function settle(players: Player[]): Transfer[] {
   return transfers;
 }
 
-/** Ranks every player, with a running total after each of their games. */
-export function standings(games: GameResult[]) {
-  const players = new Map<
-    string,
-    { number: number; title: string; net: number; total: number }[]
-  >();
-  for (const game of [...games].sort((a, b) => a.number - b.number)) {
+/** Ranks every player with their stats. Takes games oldest first. */
+export function standings(games: Game[]) {
+  const players = new Map<string, { name: string; history: Entry[] }>();
+  for (const game of games) {
     for (const player of game.players) {
-      const history = players.get(player.name) ?? [];
-      const total = (history.at(-1)?.total ?? 0) + net(player);
+      const key = nameKey(player.name);
+      const history = players.get(key)?.history ?? [];
       history.push({
-        number: game.number,
-        title: game.title,
+        game,
         net: net(player),
-        total,
+        buyIn: player.buyIn,
+        total: (history.at(-1)?.total ?? 0) + net(player),
       });
-      players.set(player.name, history);
+      players.set(key, { name: player.name, history });
     }
   }
-  return [...players]
-    .map(([name, history]) => ({
-      name,
-      history,
-      total: history.at(-1)?.total ?? 0,
-    }))
+  return [...players.values()]
+    .map(({ name, history }) => {
+      const results = history.map((entry) => entry.net);
+      const total = sum(results);
+      const buyIn = sum(history.map((entry) => entry.buyIn));
+      return {
+        name,
+        history,
+        total,
+        buyIn,
+        games: history.length,
+        average: total / history.length,
+        winRate: results.filter((r) => r > 0).length / history.length,
+        roi: buyIn ? total / buyIn : 0,
+        best: Math.max(...results),
+        worst: Math.min(...results),
+      };
+    })
     .sort((a, b) => b.total - a.total)
     .map((player, i) => ({ ...player, rank: i + 1 }));
 }
+
+export type PlayerStats = ReturnType<typeof standings>[number];
 
 /** Picks the player a PokerNow account belongs to. Remembered matches win. */
 export function matchPlayer(
@@ -129,6 +155,11 @@ export const money = (cents: number) =>
 
 export const signedMoney = (cents: number) =>
   `${cents > 0 ? "+" : ""}${money(cents)}`;
+
+export const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
+
+export const count = (n: number, noun: string) =>
+  `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Whole or half cents, so sums stay exact. */
 export const isAmount = (cents: unknown): cents is number =>

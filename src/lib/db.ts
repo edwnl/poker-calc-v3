@@ -4,23 +4,13 @@ import {
   type Db,
   MongoClient,
 } from "mongodb";
-import { cache } from "react";
-import { type Alias, nameKey, type Player } from "./poker";
+import { type Alias, type Game, type Group, nameKey } from "./poker";
 
-export type Group = {
-  _id: string;
-  name: string;
-  createdAt: Date;
-  aliases: Alias[];
-};
+type GroupDoc = Omit<Group, "id"> & { _id: string; createdAt: Date };
 
-export type Game = {
+type GameDoc = Omit<Game, "id" | "date"> & {
   _id: string;
-  groupId: string;
-  number: number;
-  title: string;
   createdAt: Date;
-  players: Player[];
   /** Deleted games stay in the database, so nothing is ever lost. */
   deletedAt?: Date;
 };
@@ -44,8 +34,8 @@ const DB_NAME = "poker";
 const options = { serverSelectionTimeoutMS: 5_000, socketTimeoutMS: 20_000 };
 
 const collections = (db: Db) => ({
-  groups: db.collection<Group>("groups"),
-  games: db.collection<Game>("games"),
+  groups: db.collection<GroupDoc>("groups"),
+  games: db.collection<GameDoc>("games"),
 });
 
 /** Adds or updates every document, and never deletes. */
@@ -126,61 +116,52 @@ export const backupStatus = () => state.backup;
 
 const live = { deletedAt: { $exists: false } };
 
-/** Every group, most recently played first. */
-export const getGroups = cache(async () => {
-  const { groups, games } = await getCollections();
-  const [all, stats] = await Promise.all([
-    groups.find().toArray(),
-    games
-      .aggregate<{ _id: string; games: number; last: Date }>([
-        { $match: live },
-        {
-          $group: {
-            _id: "$groupId",
-            games: { $sum: 1 },
-            last: { $max: "$createdAt" },
-          },
-        },
-      ])
-      .toArray(),
-  ]);
-  return all
-    .map((group) => {
-      const stat = stats.find((s) => s._id === group._id);
-      return {
-        ...group,
-        games: stat?.games ?? 0,
-        last: stat?.last ?? group.createdAt,
-      };
-    })
-    .sort((a, b) => b.last.getTime() - a.last.getTime());
+const day = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Australia/Sydney",
 });
 
-export const getGroup = cache(async (id: string) =>
-  (await getCollections()).groups.findOne({ _id: id }),
-);
+export const formatDate = (date: Date) => day.format(date);
 
-/** Newest first. */
-export const getGames = cache(async (groupId: string) =>
-  (await getCollections()).games
-    .find({ groupId, ...live })
-    .sort({ number: -1 })
-    .toArray(),
-);
+/**
+ * Everything the app shows. It is small, so the browser gets it all at once and
+ * moving around needs no more requests. Newest groups first, oldest games first.
+ */
+export async function getData() {
+  const { groups, games } = await getCollections();
+  const [groupDocs, gameDocs] = await Promise.all([
+    groups.find().toArray(),
+    games.find(live).sort({ createdAt: 1 }).toArray(),
+  ]);
+  const active = new Map(groupDocs.map((g) => [g._id, g.createdAt]));
+  for (const game of gameDocs) active.set(game.groupId, game.createdAt);
+  return {
+    groups: groupDocs
+      .sort((a, b) => Number(active.get(b._id)) - Number(active.get(a._id)))
+      .map(({ _id, name, aliases }): Group => ({ id: _id, name, aliases })),
+    games: gameDocs.map(
+      ({ _id, groupId, number, title, createdAt, players }): Game => ({
+        id: _id,
+        groupId,
+        number,
+        title,
+        players,
+        date: formatDate(createdAt),
+      }),
+    ),
+  };
+}
 
-export const getGame = cache(async (groupId: string, number: number) =>
-  (await getCollections()).games.findOne({ groupId, number, ...live }),
-);
+export async function getGroup(id: string) {
+  return (await getCollections()).groups.findOne({ _id: id });
+}
 
-/** Names already used in a group, most frequent first. */
-export async function getPlayerNames(groupId: string) {
-  const counts = new Map<string, number>();
-  for (const game of await getGames(groupId)) {
-    for (const { name } of game.players) {
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-  }
-  return [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+/** Every name used in a group. */
+export async function getPlayerNames(groupId: string): Promise<string[]> {
+  const { games } = await getCollections();
+  return games.distinct("players.name", { groupId, ...live });
 }
 
 /** Numbers count up within a group. Deleted games keep theirs. */
@@ -190,7 +171,7 @@ export async function getNextNumber(groupId: string) {
   return (last?.number ?? 0) + 1;
 }
 
-export async function insertGroup(group: Group) {
+export async function insertGroup(group: GroupDoc) {
   await (await getCollections()).groups.insertOne(group);
 }
 
@@ -201,25 +182,21 @@ export async function renameGroup(id: string, name: string) {
   );
 }
 
-export async function insertGame(game: Game) {
+export async function insertGame(game: GameDoc) {
   await (await getCollections()).games.insertOne(game);
 }
 
 export async function updateGame(
-  groupId: string,
-  number: number,
-  changes: Partial<Pick<Game, "title" | "players" | "deletedAt">>,
+  id: string,
+  changes: Partial<Pick<GameDoc, "title" | "players" | "deletedAt">>,
 ) {
   const { games } = await getCollections();
-  const result = await games.updateOne(
-    { groupId, number, ...live },
-    { $set: changes },
-  );
+  const result = await games.updateOne({ _id: id, ...live }, { $set: changes });
   return result.matchedCount > 0;
 }
 
 /** Remembers which player each PokerNow name belongs to. Newest wins. */
-export async function saveAliases(group: Group, added: Alias[]) {
+export async function saveAliases(group: GroupDoc, added: Alias[]) {
   if (!added.length) return;
   const aliases = new Map(
     [...group.aliases, ...added].map((a) => [nameKey(a.pokerNowName), a]),

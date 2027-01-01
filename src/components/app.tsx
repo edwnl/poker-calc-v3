@@ -1,0 +1,155 @@
+"use client";
+
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { navigate } from "@/lib/navigation";
+import {
+  type Game,
+  type Group,
+  type PlayerStats,
+  standings,
+} from "@/lib/poker";
+import { Admin } from "./admin";
+import { Calculator } from "./calculator";
+import { GameDialog } from "./game-dialog";
+import { Games } from "./games";
+import { Link } from "./link";
+import { PlayerDialog } from "./player-dialog";
+import { ScopeMenu } from "./scope-menu";
+import { Standings } from "./standings";
+
+export const LIFETIME = "lifetime";
+export type Backup = "off" | "ok" | "failing";
+
+type Props = {
+  groups: Group[];
+  games: Game[];
+  admin: boolean;
+  backup: Backup;
+  remembered?: string;
+  today: string;
+};
+
+type AppState = Omit<Props, "remembered"> & {
+  /** The open group, or nothing in the lifetime view. */
+  group?: Group;
+  scopeGames: Game[];
+  players: PlayerStats[];
+  lifetime: PlayerStats[];
+};
+
+const AppContext = createContext<AppState | null>(null);
+
+export function useApp() {
+  const state = useContext(AppContext);
+  if (!state) throw new Error("useApp needs <App>");
+  return state;
+}
+
+// /, /lifetime or /groups/:id, then an optional tab
+const ROUTE = /^\/(?:(lifetime)|groups\/([^/]+))?(?:\/(games|calculator))?$/;
+
+const TABS = [
+  { label: "Standings", path: "" },
+  { label: "Games", path: "/games" },
+  { label: "Calculator", path: "/calculator" },
+];
+
+export function App({ remembered, ...props }: Props) {
+  const { groups, games } = props;
+  const params = useSearchParams();
+  const router = useRouter();
+  const route = ROUTE.exec(usePathname());
+  const [home, setHome] = useState(remembered);
+
+  // Home opens the last group picked, or else the one that played last.
+  const known = (id?: string) =>
+    id === LIFETIME || groups.some((group) => group.id === id);
+  const scope =
+    route?.[1] ??
+    route?.[2] ??
+    (known(home) ? home : (groups[0]?.id ?? LIFETIME));
+  const tab = route?.[3] ?? "";
+  const group = groups.find((g) => g.id === scope);
+  const base = group ? `/groups/${group.id}` : `/${LIFETIME}`;
+
+  const lifetime = useMemo(() => standings(games), [games]);
+  const scopeGames = useMemo(
+    () =>
+      scope === LIFETIME ? games : games.filter((g) => g.groupId === scope),
+    [games, scope],
+  );
+  const players = useMemo(() => standings(scopeGames), [scopeGames]);
+
+  // Picks up games added elsewhere when someone comes back to the tab.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [router]);
+
+  function pickScope(id: string) {
+    // biome-ignore lint/suspicious/noDocumentCookie: Safari needs the plain API
+    document.cookie = `group=${id}; path=/; max-age=31536000; samesite=lax`;
+    setHome(id);
+    const path = id === LIFETIME ? `/${LIFETIME}` : `/groups/${id}`;
+    navigate(tab ? `${path}/${tab}` : path);
+  }
+
+  const found = route && known(scope);
+  const player = players.find((p) => p.name === params.get("player"));
+  const game = games.find((g) => g.id === params.get("game"));
+  const editing = games.find((g) => g.id === params.get("edit"));
+  const title = game
+    ? `#${game.number} ${game.title}`
+    : (player?.name ?? group?.name ?? "Lifetime");
+
+  return (
+    <AppContext value={{ ...props, group, scopeGames, players, lifetime }}>
+      <title>{`${title} · Poker`}</title>
+      <header className="sticky top-0 z-10 border-b border-line bg-bg">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 px-4 sm:h-14 sm:flex-nowrap sm:px-6">
+          <ScopeMenu onPick={pickScope} />
+          <nav className="order-last flex w-full gap-1 pb-2 text-sm sm:order-none sm:w-auto sm:pb-0">
+            {TABS.map(({ label, path }) => {
+              const active = found && path === (tab && `/${tab}`);
+              return (
+                <Link
+                  key={label}
+                  href={base + path}
+                  aria-current={active ? "page" : undefined}
+                  className={`rounded-lg px-3 py-1.5 ${
+                    active ? "bg-soft font-medium" : "text-muted hover:text-fg"
+                  }`}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="ml-auto">
+            <Admin />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 pt-3 pb-12 sm:px-6">
+        {!found && <p className="py-24 text-center text-muted">Nothing here</p>}
+        {found && tab === "" && <Standings key={scope} />}
+        {found && tab === "games" && <Games key={scope} />}
+        {/* Stays mounted, so half-entered games survive a look around. */}
+        <div hidden={!found || tab !== "calculator" || Boolean(editing)}>
+          <Calculator />
+        </div>
+        {tab === "calculator" && editing && (
+          <Calculator key={editing.id} game={editing} />
+        )}
+      </main>
+
+      {player && <PlayerDialog key={player.name} player={player} />}
+      {game && <GameDialog key={game.id} game={game} />}
+    </AppContext>
+  );
+}

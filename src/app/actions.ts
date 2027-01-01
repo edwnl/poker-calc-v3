@@ -2,7 +2,6 @@
 
 import { ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { isAdmin, signIn, signOut } from "@/lib/auth";
 import {
@@ -16,15 +15,16 @@ import {
   saveAliases,
   updateGame,
 } from "@/lib/db";
-import { isAmount, mergePlayers, net, sum } from "@/lib/poker";
+import { isAmount, mergePlayers, nameKey, net, sum } from "@/lib/poker";
 import { fetchLedger } from "@/lib/pokernow";
 
-export type FormState = { error: string } | null;
+type Result = { error: string } | { error?: undefined; id: string };
 
 export type GameInput = {
   groupId: string;
-  number?: number; // set when editing
+  id?: string; // set when editing
   title: string;
+  password?: string; // lets anyone who knows it save without signing in first
   rows: {
     name: string;
     buyIn: number;
@@ -46,11 +46,10 @@ function saved() {
   after(backup);
 }
 
-export async function login(_: FormState, form: FormData): Promise<FormState> {
-  if (!(await signIn(String(form.get("password") ?? "")))) {
-    return { error: "Wrong password." };
-  }
-  redirect("/");
+export async function login(password: string) {
+  const correct = await signIn(String(password));
+  if (correct) revalidatePath("/", "layout");
+  return correct;
 }
 
 export async function logout() {
@@ -58,35 +57,33 @@ export async function logout() {
   revalidatePath("/", "layout");
 }
 
-export async function saveGroup(
-  _: FormState,
-  form: FormData,
-): Promise<FormState> {
+/** Adds a group, or renames the one with this id. */
+export async function saveGroup(input: {
+  id?: string;
+  name: string;
+}): Promise<Result> {
   if (!(await isAdmin())) return SIGNED_OUT;
-  const name = clean(form.get("name"));
+  const name = clean(input.name);
   if (!name) return { error: "Enter a name." };
-  const id = clean(form.get("id"));
-  if (id) {
+  const id = clean(input.id) || new ObjectId().toHexString();
+  if (input.id) {
     await renameGroup(id, name);
   } else {
-    await insertGroup({
-      _id: new ObjectId().toHexString(),
-      name,
-      createdAt: new Date(),
-      aliases: [],
-    });
+    await insertGroup({ _id: id, name, createdAt: new Date(), aliases: [] });
   }
   saved();
-  return null;
+  return { id };
 }
 
+/** Anyone can import, as it only reads a public ledger. */
 export async function importLedger(link: string) {
-  if (!(await isAdmin())) return SIGNED_OUT;
   return fetchLedger(String(link));
 }
 
-export async function saveGame(input: GameInput): Promise<FormState> {
-  if (!(await isAdmin())) return SIGNED_OUT;
+export async function saveGame(input: GameInput): Promise<Result> {
+  if (!(await isAdmin()) && !(await signIn(String(input.password ?? "")))) {
+    return { error: "Wrong password." };
+  }
   const group = await getGroup(String(input.groupId));
   if (!group) return { error: "That group no longer exists." };
 
@@ -106,42 +103,39 @@ export async function saveGame(input: GameInput): Promise<FormState> {
     return { error: "Buy-ins and cash-outs must match." };
   }
 
-  let number = Number(input.number ?? 0);
-  if (number) {
-    if (!(await updateGame(group._id, number, { title, players }))) {
+  const id = clean(input.id) || new ObjectId().toHexString();
+  if (input.id) {
+    if (!(await updateGame(id, { title, players }))) {
       return { error: "That game no longer exists." };
     }
   } else {
-    number = await getNextNumber(group._id);
     await insertGame({
-      _id: new ObjectId().toHexString(),
+      _id: id,
       groupId: group._id,
-      number,
+      number: await getNextNumber(group._id),
       title,
       createdAt: new Date(),
       players,
     });
   }
 
-  const names = mergePlayers(players);
   await saveAliases(
     group,
     rows.flatMap((row) =>
       row.nicknames.map(clean).map((pokerNowName) => ({
         pokerNowName,
         playerName:
-          names.find((p) => p.name.toLowerCase() === row.name.toLowerCase())
-            ?.name ?? row.name,
+          players.find((p) => nameKey(p.name) === nameKey(row.name))?.name ??
+          row.name,
       })),
     ),
   );
   saved();
-  redirect(`/groups/${group._id}/games/${number}`);
+  return { id };
 }
 
-export async function deleteGame(groupId: string, number: number) {
+export async function deleteGame(id: string) {
   if (!(await isAdmin())) return;
-  await updateGame(String(groupId), Number(number), { deletedAt: new Date() });
+  await updateGame(String(id), { deletedAt: new Date() });
   saved();
-  redirect(`/groups/${groupId}/games`);
 }
