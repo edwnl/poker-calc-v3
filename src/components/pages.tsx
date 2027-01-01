@@ -11,6 +11,12 @@ export function usePages<T>(items: T[], size: number) {
   const start = current * size;
   const shown = items.slice(start, start + size);
 
+  function turnTo(next: number, button: HTMLElement) {
+    setPage(next);
+    // Starts the new page from its top, except for lists inside popups.
+    if (!button.closest("dialog")) window.scrollTo(0, 0);
+  }
+
   const button = "rounded-lg p-2 hover:bg-soft disabled:opacity-30";
   const pager = last > 0 && (
     <nav
@@ -24,7 +30,7 @@ export function usePages<T>(items: T[], size: number) {
         type="button"
         aria-label="Previous page"
         disabled={current === 0}
-        onClick={() => setPage(current - 1)}
+        onClick={(event) => turnTo(current - 1, event.currentTarget)}
         className={button}
       >
         <ChevronLeft size={16} />
@@ -33,12 +39,12 @@ export function usePages<T>(items: T[], size: number) {
         type="button"
         aria-label="Next page"
         disabled={current === last}
-        onClick={() => setPage(current + 1)}
+        onClick={(event) => turnTo(current + 1, event.currentTarget)}
         className={button}
       >
         <ChevronRight size={16} />
       </button>
     </nav>
   );
-  return { shown, pager };
+  return { shown, pager, toFirstPage: () => setPage(0) };
 }

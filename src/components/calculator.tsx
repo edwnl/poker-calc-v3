@@ -161,7 +161,7 @@ export function Calculator({ game }: { game?: Game }) {
       const saved = games.find((other) => other.links.includes(link));
       if (saved) {
         const name = groups.find((g) => g.id === saved.groupId)?.name;
-        setNotice(`Already saved as #${saved.number} in ${name}.`);
+        setNotice(`Already saved as #${saved.number} in group “${name}”.`);
       }
     });
   }

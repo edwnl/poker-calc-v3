@@ -1,27 +1,34 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #0a0a0a;
-  --muted: #6b6b6b;
-  --line: #e5e5e5;
-  --soft: #f5f5f5;
-  --win: #15803d;
-  --loss: #c81e1e;
-  --warn: #b45309;
+/* Follows the system, unless someone picked a theme. */
+@custom-variant dark {
+  &:where([data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(html:not([data-theme]) *) {
+      @slot;
+    }
+  }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0a0a;
-    --fg: #fafafa;
-    --muted: #a0a0a0;
-    --line: #262626;
-    --soft: #171717;
-    --win: #4ade80;
-    --loss: #f87171;
-    --warn: #fbbf24;
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0a0a0a);
+  --fg: light-dark(#0a0a0a, #fafafa);
+  --muted: light-dark(#6b6b6b, #a0a0a0);
+  --line: light-dark(#e5e5e5, #262626);
+  --soft: light-dark(#f5f5f5, #171717);
+  --win: light-dark(#15803d, #4ade80);
+  --loss: light-dark(#c81e1e, #f87171);
+  --warn: light-dark(#b45309, #fbbf24);
+
+  &[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  &[data-theme="dark"] {
+    color-scheme: dark;
   }
 }
 

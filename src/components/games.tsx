@@ -3,7 +3,16 @@
 import { Search } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { openPopup } from "@/lib/navigation";
-import { type Game, mergePlayers, money, net, sum } from "@/lib/poker";
+import {
+  count,
+  type Game,
+  mergePlayers,
+  money,
+  nameKey,
+  net,
+  standings,
+  sum,
+} from "@/lib/poker";
 import { Amount } from "./amount";
 import { useApp } from "./app";
 import { PageHeader } from "./page-header";
@@ -21,55 +30,152 @@ function matches(game: Game, query: string) {
   );
 }
 
+const PERIODS = [
+  { value: "", label: "Any date" },
+  { value: "7", label: "Last 7 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "90", label: "Last 90 days" },
+  { value: "custom", label: "Custom dates" },
+];
+
+const daysBefore = (day: string, days: number) =>
+  new Date(Date.parse(day) - days * 86_400_000).toISOString().slice(0, 10);
+
 export function Games() {
-  const { admin, archive, group, scopeGames } = useApp();
+  const { admin, archive, group, scopeGames, today } = useApp();
   const [search, setSearch] = useState("");
+  const [player, setPlayer] = useState("");
+  const [period, setPeriod] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [showArchive, setShowArchive] = useState(false);
   const archived = archive.filter((g) => !group || g.groupId === group.id);
   const archiveOpen = admin && showArchive;
+  const names = standings([...scopeGames, ...archived])
+    .map(({ name }) => name)
+    .sort();
+
   const query = useDeferredValue(search.trim().toLowerCase());
+  const custom = period === "custom";
+  const first = custom ? from : period && daysBefore(today.day, Number(period));
+  const last = custom ? to : "";
   const found = (archiveOpen ? archived : scopeGames)
-    .filter((game) => matches(game, query))
+    .filter(
+      (game) =>
+        matches(game, query) &&
+        (!player ||
+          game.players.some((p) => nameKey(p.name) === nameKey(player))) &&
+        (!first || game.day >= first) &&
+        (!last || game.day <= last),
+    )
     .reverse();
+  const filtered = Boolean(search || player || period);
+
+  function clear() {
+    setSearch("");
+    setPlayer("");
+    setPeriod("");
+    setFrom("");
+    setTo("");
+  }
+
   return (
     <div className="animate-fade">
       <PageHeader
         title={archiveOpen ? "Archive" : "Games"}
-        description={
-          archiveOpen
-            ? "Deleted games, which don't count towards standings"
-            : `Every game played ${group ? `in ${group.name}` : "in every group"}`
-        }
+        description={`${archiveOpen ? "Deleted games" : "Games played"} ${
+          group ? `within group “${group.name}”` : "across every group"
+        }`}
       >
-        <div className="flex w-full gap-2 sm:w-auto">
-          <label className="relative block flex-1 sm:w-72">
-            <Search
-              size={16}
-              className="pointer-events-none absolute inset-y-0 left-3 my-auto text-muted"
+        {admin && (
+          <button
+            type="button"
+            aria-pressed={archiveOpen}
+            onClick={() => setShowArchive(!showArchive)}
+            className="btn aria-pressed:bg-soft"
+          >
+            Archive ({archived.length})
+          </button>
+        )}
+      </PageHeader>
+
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <label className="relative col-span-2 block sm:w-64">
+          <Search
+            size={16}
+            className="pointer-events-none absolute inset-y-0 left-3 my-auto text-muted"
+          />
+          <input
+            type="search"
+            aria-label="Search games"
+            placeholder="Player, title or number"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="field pl-9"
+          />
+        </label>
+        <select
+          aria-label="Player"
+          value={player}
+          onChange={(event) => setPlayer(event.target.value)}
+          className="field sm:w-44"
+        >
+          <option value="">All players</option>
+          {names.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Date"
+          value={period}
+          onChange={(event) => setPeriod(event.target.value)}
+          className="field sm:w-40"
+        >
+          {PERIODS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {custom && (
+          <>
+            <input
+              type="date"
+              aria-label="From"
+              value={from}
+              max={to || undefined}
+              onChange={(event) => setFrom(event.target.value)}
+              className="field animate-fade sm:w-40"
             />
             <input
-              type="search"
-              aria-label="Search games"
-              placeholder="Player, title or number"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="field pl-9"
+              type="date"
+              aria-label="To"
+              value={to}
+              min={from || undefined}
+              onChange={(event) => setTo(event.target.value)}
+              className="field animate-fade sm:w-40"
             />
-          </label>
-          {admin && (
+          </>
+        )}
+        {filtered && (
+          <p className="col-span-2 flex items-center gap-3 px-1 text-sm text-muted">
+            {count(found.length, "game")}
             <button
               type="button"
-              aria-pressed={archiveOpen}
-              onClick={() => setShowArchive(!showArchive)}
-              className="btn aria-pressed:bg-soft"
+              onClick={clear}
+              className="font-medium text-fg underline underline-offset-2"
             >
-              Archive ({archived.length})
+              Clear
             </button>
-          )}
-        </div>
-      </PageHeader>
+          </p>
+        )}
+      </div>
+
       {found.length ? (
-        <GameTable key={`${archiveOpen} ${query}`} games={found} />
+        <GameTable
+          key={[archiveOpen, query, player, first, last].join()}
+          games={found}
+        />
       ) : (
         <p className="py-24 text-center text-muted">No games found</p>
       )}

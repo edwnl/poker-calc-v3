@@ -19,18 +19,23 @@ export const metadata: Metadata = {
 
 /** Loads the data once. The app then handles every page in the browser. */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const remembered = (await cookies()).get("group")?.value;
+  const store = await cookies();
+  const theme = store.get("theme")?.value; // unset follows the system
   const admin = await isAdmin();
   const { archive, ...data } = await getData();
   return (
-    <html lang="en-AU" className={`${poppins.variable} antialiased`}>
+    <html
+      lang="en-AU"
+      data-theme={theme}
+      className={`${poppins.variable} antialiased`}
+    >
       <body className="min-h-dvh font-sans">
         <App
           {...data}
           admin={admin}
           archive={admin ? archive : []}
           backup={backupStatus()}
-          remembered={remembered}
+          remembered={store.get("group")?.value}
           today={{ date: formatDate(new Date()), day: formatDay(new Date()) }}
         />
         {children}

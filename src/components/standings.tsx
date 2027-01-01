@@ -12,7 +12,7 @@ import { usePages } from "./pages";
 /** Enough for everyone in a group to fit on one page. */
 const PAGE_SIZE = 50;
 
-type SortKey = "games" | "average" | "total";
+type SortKey = "average" | "total";
 
 const COLUMNS: {
   key: SortKey;
@@ -21,23 +21,21 @@ const COLUMNS: {
   render: (player: PlayerStats) => ReactNode;
 }[] = [
   {
-    key: "games",
-    label: "Games",
-    width: "w-14 sm:w-16",
-    render: (p) => p.games,
-  },
-  {
     key: "average",
     label: "Average",
     width: "w-20 sm:w-24",
-    render: (p) => <Amount cents={Math.round(p.average)} />,
+    render: (p) => (
+      <span className="opacity-60">
+        <Amount cents={Math.round(p.average)} />
+      </span>
+    ),
   },
   {
     key: "total",
     label: "P&L",
     width: "w-22 sm:w-26",
     render: (p) => (
-      <span className="font-medium">
+      <span className="font-semibold">
         <Amount cents={p.total} />
       </span>
     ),
@@ -53,17 +51,19 @@ export function Standings() {
   const sorted = [...players].sort(
     (a, b) => (sort.down ? 1 : -1) * (b[sort.key] - a[sort.key]),
   );
-  const { shown, pager } = usePages(sorted, PAGE_SIZE);
+  const { shown, pager, toFirstPage } = usePages(sorted, PAGE_SIZE);
   const half = Math.ceil(shown.length / 2);
 
-  const sortBy = (key: SortKey) =>
+  function sortBy(key: SortKey) {
     setSort({ key, down: sort.key === key ? !sort.down : true });
+    toFirstPage();
+  }
 
   return (
     <div className="animate-fade">
       <PageHeader
         title="Standings"
-        description={`Profit and loss ${group ? `in ${group.name}` : "across every group"}`}
+        description={`Profit and loss ${group ? `within group “${group.name}”` : "across every group"}`}
       />
       {players.length ? (
         // Two columns on desktop, so everyone is in view at once.
@@ -102,6 +102,7 @@ function Table({
       <colgroup>
         <col className="w-8" />
         <col />
+        <col className="w-12 sm:w-16" />
         {COLUMNS.map(({ key, width }) => (
           <col key={key} className={width} />
         ))}
@@ -112,6 +113,7 @@ function Table({
         <tr className="border-b border-line">
           <th className="py-1.5 text-left font-normal">#</th>
           <th className="text-left font-normal">Player</th>
+          <th className="text-right font-normal">Games</th>
           {COLUMNS.map(({ key, label }) => {
             const active = sort.key === key;
             return (
@@ -151,6 +153,7 @@ function Table({
                 {player.name}
               </button>
             </td>
+            <td className="text-right text-muted">{player.games}</td>
             {COLUMNS.map(({ key, render }) => (
               <td key={key} className="text-right whitespace-nowrap">
                 {render(player)}

@@ -109,7 +109,7 @@ function RenameForm({ name }: { name: string }) {
         {existing
           ? `Combines ${name} and ${existing.name} into one player `
           : "Changes the name "}
-        {group ? `in ${group.name}.` : "in every group."}
+        {group ? `within group “${group.name}”.` : "in every group."}
       </p>
     </form>
   );

@@ -9,6 +9,7 @@ import {
   type PlayerStats,
   standings,
 } from "@/lib/poker";
+import { remember } from "@/lib/remember";
 import { AdminDialog } from "./admin";
 import { Calculator } from "./calculator";
 import { GameDialog } from "./game-dialog";
@@ -17,6 +18,7 @@ import { Link } from "./link";
 import { PlayerDialog } from "./player-dialog";
 import { ScopeMenu } from "./scope-menu";
 import { Standings } from "./standings";
+import { ThemeButton } from "./theme-button";
 
 export const LIFETIME = "lifetime";
 export type Backup = "off" | "ok" | "failing";
@@ -94,8 +96,7 @@ export function App({ remembered, ...props }: Props) {
   }, [router]);
 
   function pickScope(id: string) {
-    // biome-ignore lint/suspicious/noDocumentCookie: Safari needs the plain API
-    document.cookie = `group=${id}; path=/; max-age=31536000; samesite=lax`;
+    remember("group", id);
     setHome(id);
     const path = id === LIFETIME ? `/${LIFETIME}` : `/groups/${id}`;
     navigate(tab ? `${path}/${tab}` : path);
@@ -141,7 +142,8 @@ export function App({ remembered, ...props }: Props) {
               );
             })}
           </nav>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            <ThemeButton />
             <button
               type="button"
               onClick={() => setShowAdmin(true)}
