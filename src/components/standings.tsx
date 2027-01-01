@@ -52,18 +52,20 @@ export function Standings() {
       {sorted.length ? (
         <table className="w-full table-fixed text-sm tabular-nums">
           <colgroup>
-            <col className="w-6 sm:w-10" />
+            <col className="w-7 sm:w-10" />
             <col />
-            <col className="w-11 sm:w-36 lg:w-52" />
-            <col className="w-11 sm:w-16 lg:w-20" />
-            <col className="w-17 sm:w-24 lg:w-28" />
-            <col className="w-22 sm:w-28 lg:w-32" />
+            <col className="hidden w-44 md:table-column" />
+            <col className="w-11 sm:w-20" />
+            <col className="w-18 sm:w-28" />
+            <col className="w-22 sm:w-32" />
           </colgroup>
           <thead className="text-xs text-muted">
             <tr className="border-b border-line">
               <th className="py-1.5 text-left font-normal">#</th>
               <th className="text-left font-normal">Player</th>
-              <th className="pl-1.5 text-left font-normal">Trend</th>
+              <th className="hidden text-left font-normal md:table-cell">
+                Trend
+              </th>
               <th className="text-right font-normal">Games</th>
               {SORTABLE.map(({ key, label }) => {
                 const active = sort.key === key;
@@ -104,7 +106,7 @@ export function Standings() {
                     {player.name}
                   </button>
                 </td>
-                <td className="pl-1.5">
+                <td className="hidden md:table-cell">
                   <Sparkline
                     totals={player.history.map((entry) => entry.total)}
                   />

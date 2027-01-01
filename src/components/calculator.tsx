@@ -32,7 +32,7 @@ type Row = {
 const BLANK = { name: "", isNew: false, buyIn: "", cashOut: "", nicknames: [] };
 const EMPTY: Row[] = [1, 2, 3, 4].map((id) => ({ ...BLANK, id }));
 const COLUMNS =
-  "grid grid-cols-[1fr_4.25rem_4.25rem_3.5rem_1.25rem] items-center gap-1 sm:grid-cols-[1fr_8rem_8rem_7rem_2rem] sm:gap-2";
+  "grid grid-cols-[1fr_4.25rem_4.25rem_3.5rem_1.25rem] items-center gap-1 sm:grid-cols-[1fr_6rem_6rem_5.5rem_2rem] sm:gap-2";
 
 let lastId = EMPTY.length;
 const newId = () => ++lastId;
@@ -172,8 +172,8 @@ export function Calculator({ game }: { game?: Game }) {
         title={game ? `Edit #${game.number}` : "Calculator"}
         description={game ? game.title : "Work out who pays whom"}
       />
-      <div className="grid items-start gap-x-12 lg:grid-cols-[1fr_18rem]">
-        <div className="min-w-0">
+      <div className="grid items-start gap-x-12 lg:grid-cols-[1fr_16rem]">
+        <div className="min-w-0 max-w-xl">
           {game ? (
             <div className="mb-6">
               <DetailsFields value={details} onChange={setDetails} />
@@ -349,7 +349,7 @@ function RowFields({
       value={row[field]}
       aria-invalid={parseMoney(row[field]) === null}
       onChange={(event) => onChange({ [field]: event.target.value })}
-      className="field px-1.5 text-right tabular-nums aria-invalid:border-loss sm:px-3"
+      className="field h-9 px-1.5 text-right tabular-nums aria-invalid:border-loss sm:px-3"
     />
   );
   return (
@@ -373,7 +373,7 @@ function RowFields({
           type="button"
           aria-label={`Remove ${row.name || "player"}`}
           onClick={onRemove}
-          className="flex h-10 items-center justify-center text-muted hover:text-fg"
+          className="flex h-9 items-center justify-center text-muted hover:text-fg"
         >
           <X size={16} />
         </button>

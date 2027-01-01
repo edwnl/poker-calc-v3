@@ -12,53 +12,57 @@ export function DetailsFields({
 }) {
   const { groups } = useApp();
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <Field label="Title">
-        <input
-          value={value.title}
-          onChange={(event) =>
-            onChange({ ...value, title: event.target.value })
-          }
-          maxLength={100}
-          required
-          className="field"
-        />
-      </Field>
-      <Field label="Group">
-        <select
-          value={value.groupId}
-          onChange={(event) =>
-            onChange({ ...value, groupId: event.target.value })
-          }
-          className="field"
-        >
-          {groups.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Date">
-        <input
-          type="date"
-          value={value.day}
-          onChange={(event) => onChange({ ...value, day: event.target.value })}
-          required
-          className="field"
-        />
-      </Field>
-      <Field label="PokerNow link">
-        <input
-          value={value.links}
-          onChange={(event) =>
-            onChange({ ...value, links: event.target.value })
-          }
-          inputMode="url"
-          placeholder="None"
-          className="field"
-        />
-      </Field>
+    <div className="@container">
+      <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
+        <Field label="Title">
+          <input
+            value={value.title}
+            onChange={(event) =>
+              onChange({ ...value, title: event.target.value })
+            }
+            maxLength={100}
+            required
+            className="field"
+          />
+        </Field>
+        <Field label="Group">
+          <select
+            value={value.groupId}
+            onChange={(event) =>
+              onChange({ ...value, groupId: event.target.value })
+            }
+            className="field"
+          >
+            {groups.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Date">
+          <input
+            type="date"
+            value={value.day}
+            onChange={(event) =>
+              onChange({ ...value, day: event.target.value })
+            }
+            required
+            className="field"
+          />
+        </Field>
+        <Field label="PokerNow link">
+          <input
+            value={value.links}
+            onChange={(event) =>
+              onChange({ ...value, links: event.target.value })
+            }
+            inputMode="url"
+            placeholder="None"
+            className="field"
+          />
+        </Field>
+      </div>
     </div>
   );
 }

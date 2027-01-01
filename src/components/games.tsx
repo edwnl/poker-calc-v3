@@ -100,7 +100,7 @@ export function Games() {
       </PageHeader>
 
       <div className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-        <label className="relative col-span-2 block sm:w-64">
+        <label className="relative col-span-2 block sm:w-56">
           <Search
             size={16}
             className="pointer-events-none absolute inset-y-0 left-3 my-auto text-muted"
@@ -118,7 +118,7 @@ export function Games() {
           aria-label="Player"
           value={player}
           onChange={(event) => setPlayer(event.target.value)}
-          className="field sm:w-44"
+          className="field sm:w-40"
         >
           <option value="">All players</option>
           {names.map((name) => (
@@ -129,7 +129,7 @@ export function Games() {
           aria-label="Date"
           value={period}
           onChange={(event) => setPeriod(event.target.value)}
-          className="field sm:w-40"
+          className="field sm:w-36"
         >
           {PERIODS.map(({ value, label }) => (
             <option key={value} value={value}>
@@ -145,7 +145,7 @@ export function Games() {
               value={from}
               max={to || undefined}
               onChange={(event) => setFrom(event.target.value)}
-              className="field animate-fade sm:w-40"
+              className="field animate-fade sm:w-36"
             />
             <input
               type="date"
@@ -153,7 +153,7 @@ export function Games() {
               value={to}
               min={from || undefined}
               onChange={(event) => setTo(event.target.value)}
-              className="field animate-fade sm:w-40"
+              className="field animate-fade sm:w-36"
             />
           </>
         )}

@@ -91,7 +91,7 @@ export function PlayerPicker({
           if (exact && exact !== name) onPick(exact, false);
           setText(null);
         }}
-        className="field truncate pr-7 pl-2.5 aria-invalid:border-warn sm:pr-8 sm:pl-3"
+        className="field h-9 truncate pr-7 pl-2.5 aria-invalid:border-warn sm:pr-8 sm:pl-3"
       />
       <ChevronDown
         size={14}
