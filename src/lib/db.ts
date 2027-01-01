@@ -40,8 +40,8 @@ const state = shared.pokerDb;
 
 const RETRY_MS = 60_000;
 const DB_NAME = "poker";
-// Without a total timeout, a stalled connection would hang backups silently.
-const options = { serverSelectionTimeoutMS: 5_000, timeoutMS: 20_000 };
+// Without a socket timeout, a stalled connection would hang backups silently.
+const options = { serverSelectionTimeoutMS: 5_000, socketTimeoutMS: 20_000 };
 
 const collections = (db: Db) => ({
   groups: db.collection<Group>("groups"),
