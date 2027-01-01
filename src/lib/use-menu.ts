@@ -10,11 +10,13 @@ export function useMenu() {
     const close = (event: Event) => {
       const outside = !ref.current?.contains(event.target as Node);
       const escaped = event instanceof KeyboardEvent && event.key === "Escape";
-      if (escaped || (outside && event.type === "pointerdown")) setOpen(false);
+      if (escaped || (outside && event.type !== "keydown")) setOpen(false);
     };
+    document.addEventListener("focusin", close);
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
     return () => {
+      document.removeEventListener("focusin", close);
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", close);
     };
