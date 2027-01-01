@@ -1,0 +1,8 @@
+# Local only: `docker compose up` adds these ports. Dokploy ignores this file.
+services:
+  app:
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+  mongo:
+    ports:
+      - "127.0.0.1:27017:27017"
