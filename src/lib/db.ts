@@ -38,9 +38,10 @@ const shared = globalThis as typeof globalThis & { pokerDb?: State };
 shared.pokerDb ??= { queue: Promise.resolve(), backup: "off" };
 const state = shared.pokerDb;
 
-const RETRY_MS = 5 * 60_000;
+const RETRY_MS = 60_000;
 const DB_NAME = "poker";
-const options = { serverSelectionTimeoutMS: 5_000 };
+// Without a total timeout, a stalled connection would hang backups silently.
+const options = { serverSelectionTimeoutMS: 5_000, timeoutMS: 20_000 };
 
 const collections = (db: Db) => ({
   groups: db.collection<Group>("groups"),
