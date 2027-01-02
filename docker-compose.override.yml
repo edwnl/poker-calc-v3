@@ -1,5 +1,8 @@
 # Local only: `docker compose up` adds these ports. Dokploy ignores this file.
 services:
+  beem-tunnel:
+    ports:
+      - "127.0.0.1:18443:8443"
   app:
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
