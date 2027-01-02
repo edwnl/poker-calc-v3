@@ -47,7 +47,7 @@ export type Directory = {
 };
 export type Receipt = { to: string; id: string; amount: number };
 export type PaymentEvent = {
-  action: "sent" | "resolved" | "reopened";
+  action: "sent" | "resolved" | "reopened" | "cancelled";
   mode?: "single" | "batch";
   to: string;
   amount: number;
@@ -69,6 +69,7 @@ export type FailedPayment = {
   phase: string;
 };
 export type Activity = {
+  stopping?: boolean;
   phase: "delay" | "limit" | "auth" | "checking" | "posting";
   until?: number;
   to: string;

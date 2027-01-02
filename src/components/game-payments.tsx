@@ -8,6 +8,7 @@ import { post } from "./beem-dialog";
 import { Dialog } from "./dialog";
 
 function activityLabel(active: Activity, serverTime: number) {
+  if (active.stopping) return "Finishing current request · remaining cancelled";
   const seconds = Math.max(
     0,
     Math.ceil(((active.until ?? 0) - serverTime) / 1000),
@@ -26,7 +27,11 @@ function activityLabel(active: Activity, serverTime: number) {
   }
 }
 
-type Action = "resolve" | "reopen" | "send";
+function cancelLabel(active: Activity) {
+  return active.queue.length === 1 ? "Cancel request" : "Cancel remaining";
+}
+
+type Action = "cancel" | "resolve" | "reopen" | "send";
 type Run = (action: Action, to?: string, receiptId?: string) => void;
 
 function PayoutActions({
@@ -48,7 +53,8 @@ function PayoutActions({
   const current = active?.to === to;
   const queued =
     active && active.queue.indexOf(to) > active.queue.indexOf(active.to);
-  const link = "py-2 font-medium text-muted hover:text-fg hover:underline";
+  const link =
+    "py-2 font-medium text-muted enabled:hover:text-fg enabled:hover:underline disabled:opacity-50";
   const locked = state.status === "review" || state.legacy;
   return (
     <div className="space-y-2 border-t border-line py-2 text-xs">
@@ -80,7 +86,7 @@ function PayoutActions({
           {activityLabel(active, state.serverTime)}
         </p>
       ) : queued ? (
-        <p className="text-muted">Queued</p>
+        <p className="text-muted">{active.stopping ? "Cancelled" : "Queued"}</p>
       ) : null}
       {!locked && !resolved && missing && (
         <p className="text-warn">
@@ -90,20 +96,24 @@ function PayoutActions({
       {!resolved && state.failedTo === to && <ErrorNotice state={state} />}
       {!state.legacy && (
         <fieldset
-          disabled={busy || !!active}
+          disabled={busy}
           className="flex min-w-0 flex-wrap items-center justify-between gap-2 disabled:opacity-50"
         >
           {!resolved && !missing && !locked && (
             <button
               type="button"
               className={link}
-              onClick={() => run("send", to)}
+              disabled={!!active && (!current || active.phase === "posting")}
+              onClick={() => (active ? run("cancel") : run("send", to))}
             >
-              Request payout
+              {current && active.phase !== "posting"
+                ? cancelLabel(active)
+                : "Request via Beem"}
             </button>
           )}
           <button
             type="button"
+            disabled={!!active}
             className={`ml-auto ${link}`}
             onClick={() => {
               if (last) setConfirm(true);
@@ -200,7 +210,7 @@ export function useGamePayments(gameId?: string) {
   }, [load]);
 
   useEffect(() => {
-    if (state?.status !== "sending") return;
+    if (busy || state?.status !== "sending") return;
     let stopped = false;
     let timer = setTimeout(poll, 600);
     async function poll() {
@@ -211,7 +221,7 @@ export function useGamePayments(gameId?: string) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [state?.status, load]);
+  }, [state?.status, load, busy]);
 
   const run: Run = async (action, to, receiptId) => {
     if (!gameId || !state || busy) return;
@@ -225,6 +235,7 @@ export function useGamePayments(gameId?: string) {
           action,
           to,
           receiptId,
+          runId: action === "cancel" ? state.traceId : undefined,
           version: state.version,
           revision: state.revision,
         }),
@@ -253,23 +264,29 @@ export function useGamePayments(gameId?: string) {
   const done = state.total - pending.length;
   const finished = active ? active.queue.indexOf(active.to) : done;
   const total = active ? active.queue.length : state.total;
+  const finishing =
+    active?.stopping || (active?.phase === "posting" && finished + 1 === total);
   return {
     historyKey: `${state.historyCount}-${state.error ? state.traceId : ""}-${error}`,
     button: ((state.status === "ready" && pending.length > 0) || !!active) && (
       <button
         type="button"
         className="btn btn-primary h-9 px-3"
-        onClick={() => run("send")}
-        disabled={busy || blocked || !!active}
+        onClick={() => run(active ? "cancel" : "send")}
+        disabled={busy || (active ? finishing : blocked)}
         title={
-          blocked
-            ? "Map missing players first"
-            : "Request all unresolved payouts via Beem"
+          active
+            ? "Requests already sent to Beem cannot be recalled"
+            : blocked
+              ? "Map missing players first"
+              : "Request all unresolved payouts via Beem"
         }
       >
         {active
-          ? `Requesting ${finished + 1} of ${total}`
-          : `Request ${count(pending.length, "payout")}`}
+          ? finishing
+            ? "Finishing send…"
+            : cancelLabel(active)
+          : `Request ${count(pending.length, "payout")} via Beem`}
       </button>
     ),
     progress: (

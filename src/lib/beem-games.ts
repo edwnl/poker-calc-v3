@@ -151,6 +151,62 @@ function waiting(queue: string[], to: string): Activity {
   return { phase: "delay", to, queue, until: Date.now() + delayMs };
 }
 
+function stopped(batch: Batch): Batch {
+  const { active, traceId, ...rest } = batch;
+  return {
+    ...rest,
+    status: "ready",
+    settlement:
+      batch.receipts.length || batch.resolved?.length
+        ? batch.settlement
+        : undefined,
+  };
+}
+
+async function cancelRun(
+  game: GameDoc,
+  runId: unknown,
+  rows: Directory["rows"],
+) {
+  // A phase or receipt can advance during the click. Only follow the same run.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const batch = game.beem;
+    const active = batch?.active;
+    if (
+      !runId ||
+      batch?.status !== "sending" ||
+      batch.traceId !== runId ||
+      !active
+    )
+      throw new Failure(409, "This send is no longer active.");
+    if (active.stopping) return;
+    const posting = active.phase === "posting";
+    const remaining = active.queue.slice(
+      active.queue.indexOf(active.to) + Number(posting),
+    );
+    if (!remaining.length)
+      throw new Failure(409, "The last request is already being sent.");
+    const at = Date.now();
+    const cancelled = planGame(game, rows)
+      .expenses.filter(({ to }) => remaining.includes(to))
+      .map(({ to, amount }) => ({
+        action: "cancelled" as const,
+        to,
+        amount,
+        at,
+      }));
+    const next = posting
+      ? { ...batch, active: { ...active, stopping: true } }
+      : stopped(batch);
+    next.history = [...paymentHistory(batch), ...cancelled];
+    if (await updateBatch(game, next)) return;
+    const current = await getGame(game._id);
+    if (!current || current.deletedAt) break;
+    game.beem = current.beem;
+  }
+  throw new Failure(409, changed);
+}
+
 export async function gameRequest(
   body: Record<string, unknown>,
   schedule: (task: () => Promise<void>) => void,
@@ -201,6 +257,10 @@ export async function gameRequest(
   const progress = () => progressFor(game, rows, revision);
   const state = progress();
   if (body.action === "status") return state;
+  if (body.action === "cancel") {
+    await cancelRun(game, body.runId, rows);
+    return progress();
+  }
   const batch = game.beem;
   if (
     !batch ||
@@ -332,9 +392,27 @@ async function deliver(
   const queue = initial.queue;
   let active = initial;
   let confirmed = false;
+  const cancellation = new Error("Send cancelled");
   const persist = async (next: Batch, transient = false) => {
-    if (!(await updateBatch(game, next, false, transient)))
-      throw new Failure(409, changed);
+    if (await updateBatch(game, next, false, transient)) return;
+    const current = await getGame(game._id);
+    const latest = current?.beem;
+    if (latest?.traceId !== trace.id) throw cancellation;
+    if (!current || !latest.active?.stopping) throw new Failure(409, changed);
+    // Cancellation raced the in-flight POST. Save its outcome, but never
+    // start another phase (including a retry) or overwrite the cancellation log.
+    const final = next.status === "sending" ? stopped(next) : next;
+    final.history = [
+      ...paymentHistory(latest),
+      ...paymentHistory(next).slice(paymentHistory(game.beem).length),
+    ];
+    if (transient) {
+      const { to, amount } =
+        selected[latest.active.queue.indexOf(latest.active.to)];
+      final.history.push({ action: "cancelled", to, amount, at: Date.now() });
+    }
+    if (!(await updateBatch(current, final))) throw new Failure(409, changed);
+    throw cancellation;
   };
   trace.onPhase = async (phase, until) => {
     if (phase === "posting") await verifyCurrent();
@@ -353,6 +431,7 @@ async function deliver(
   };
   async function verifyCurrent() {
     const current = await getGame(game._id);
+    if (current?.beem?.traceId !== trace.id) throw cancellation;
     if (
       !current ||
       current.deletedAt ||
@@ -371,6 +450,7 @@ async function deliver(
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(0, (active.until ?? 0) - Date.now())),
       );
+      await verifyCurrent();
       if (backupStatus() === "failing")
         throw new Failure(503, "Waiting for cloud backup. Retry when healthy.");
       const message = `Poker bot #${game.number} ${game.title} (${formatDate(game.createdAt)}) - ${formatTime(new Date())} Sydney`;
@@ -402,6 +482,7 @@ async function deliver(
       });
     }
   } catch (error) {
+    if (error === cancellation) return;
     trace.add("stopped", { to: active.to, phase: active.phase, confirmed });
     const failure = await trace.fail(error);
     const safe =
@@ -422,6 +503,7 @@ async function deliver(
           : "Unconfirmed expense. Check GG before settling manually.",
       });
     } catch (storageError) {
+      if (storageError === cancellation) return;
       await trace.fail(storageError);
     }
   }

@@ -190,6 +190,53 @@ assert.equal(rejection?.to, "Bob");
 assert.equal(rejection?.amount, 40);
 assert.equal(rejection?.status, 400);
 await assert.rejects(change("reopen", "Bob", "new-1"));
+await insertGame({ ...game, _id: "cancel", number: 5 });
+const start = async (to?: string) =>
+  gameRequest(
+    { ...(await status("cancel")), gameId: "cancel", action: "send", to },
+    (task) => tasks.push(task),
+  );
+const cancel = (runId?: string) =>
+  gameRequest({ action: "cancel", gameId: "cancel", runId }, () =>
+    assert.fail(),
+  );
+const first = await start("Alice");
+const delayed = tasks.pop()?.();
+assert.equal((await cancel(first.traceId)).status, "ready");
+const second = await start();
+await assert.rejects(cancel(first.traceId));
+const posted: string[] = [];
+beem.split = async (expense, trace) => {
+  await trace?.phase("posting");
+  posted.push(expense.payee_member_id);
+  assert.equal((await cancel(second.traceId)).active?.stopping, true);
+  return { id: "keep", amount: expense.amount };
+};
+await Promise.all([delayed, tasks.pop()?.()]);
+assert.deepEqual(posted, ["Alice"]);
+const partial = await status("cancel");
+assert.equal(partial.status, "ready");
+assert.equal(partial.receipts[0].id, "keep");
+assert.deepEqual(partial.outstanding, ["Bob"]);
+assert.deepEqual(
+  (await getGame("cancel"))?.beem?.history?.map((e) => [e.action, e.to]),
+  [
+    ["cancelled", "Alice"],
+    ["cancelled", "Bob"],
+    ["sent", "Alice"],
+  ],
+);
+const retry = await start();
+assert.deepEqual(retry.active?.queue, ["Bob"]);
+beem.split = async (_, trace) => {
+  await trace?.phase("limit", Date.now() + 6000);
+  await cancel(retry.traceId);
+  await trace?.phase("posting");
+  assert.fail("Cancelled request reached transport");
+};
+await tasks.pop()?.();
+assert.equal((await status("cancel")).error, undefined);
+assert.equal((await status("cancel")).status, "ready");
 assert.equal(await reserveBeemRequest(true), 0);
 assert.ok((await reserveBeemRequest(true)) > 0);
 const slots = await Promise.all(

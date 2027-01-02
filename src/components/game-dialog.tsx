@@ -122,6 +122,8 @@ function AdminTools({
 
 function actionLabel(event: PaymentEvent | FailedPayment) {
   switch (event.action) {
+    case "cancelled":
+      return "Beem request cancelled";
     case "resolved":
       return "Marked resolved";
     case "reopened":
