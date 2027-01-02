@@ -52,17 +52,23 @@ Don't edit the cloud copy by hand. The next copy overwrites it.
 
 ## Beem GG expenses
 
-Sign in and open **Admin → Split a Beem expense**. Look up the person who paid first, then each payer. Enter whole cents or use Random split. Review the shares before creating the expense. Anyone with admin access can submit expenses on the configured Beem account.
+Open **Admin > Manage GG members** and click **Refresh GG**. Search by handle, choose a website player, then save. The server validates the handle against live GG membership and keeps one mapping per player. Only Beem supplies handles and IDs. Mappings follow the Beem user ID across handle changes.
 
-For local development, set the six `BEEM_*` variables in the ignored `.env` and run `docker compose up -d --build beem-tunnel` alongside MongoDB. In Dokploy, set the same variables in the Compose environment and redeploy. Keep the profile and token out of Git.
+Games save independently of Beem. Existing games, including archived games, are marked sent on startup without contacting Beem. Only newly saved games start eligible. Open a game as an admin, check the settlement and click **Request payments via Beem**. Map all players involved in a payment first. Each recipient gets one split with their payers, the game number, title, game date and bot request time in Sydney.
 
-- `BEEM_REFRESH_TOKEN` is the account's refresh grant. Replace it if revoked. Refreshed credentials are held in memory.
+The server locks the game before sending and records a receipt per confirmed expense. A known rejection allows retrying the remaining recipients. A lost response, interrupted batch or edited partial settlement stays locked for manual reconciliation in GG. Edits and history restores never reset receipts.
+
+For local development, set the six credential and network `BEEM_*` variables in the ignored `.env` and run `docker compose up -d --build beem-tunnel` alongside MongoDB. In Dokploy, set the same variables in the Compose environment and redeploy. Keep the profile and token out of Git.
+
+- `BEEM_REFRESH_TOKEN` is the account's refresh grant. Replace it if revoked. The server reuses the access token until expiry or a 401 and shares concurrent refreshes.
 - Copy the interface private key and peer public key into `BEEM_WG_PRIVATE_KEY` and `BEEM_WG_PUBLIC_KEY`.
 - Use the interface IPv4 address without its prefix for `BEEM_WG_ADDRESS`, the tunnel's IPv4 DNS server for `BEEM_WG_DNS`, and the numeric peer IP and port for `BEEM_WG_ENDPOINT`.
 
-The admin JSON routes `POST /api/beem/lookup` and `POST /api/beem/split` accept a handle object and an expense respectively. Each checks live GG membership. Only the relay connects to Beem, using a userspace WireGuard network for DNS and TCP. Next.js verifies Beem's TLS certificate end to end. The relay has no published production port. The local override binds it to loopback on port 18443.
+MongoDB enforces a rolling limit across admins and workers. `BEEM_REQUEST_LIMIT` defaults to 10 calls per `BEEM_WINDOW_SECONDS` (60 seconds), including grants and retries. Expenses wait for a slot and start at least six seconds apart. Interactive lookups return 429 when the limit is reached.
 
-If the peer is unreachable, Beem requests fail while the rest of the app remains available. Network failures retry once except when an expense may already have been submitted. Check the GG expense list in Beem before resubmitting an unconfirmed expense.
+The admin JSON routes `POST /api/beem/lookup` and `POST /api/beem/split` manage the GG directory and request a saved game's settlement respectively. The server calculates all amounts. Only the relay connects to Beem, using a userspace WireGuard network for DNS and TCP. Next.js verifies Beem's TLS certificate end to end. The relay has no published production port. The local override binds it to loopback on port 18443.
+
+If the peer is unreachable, Beem requests fail while the rest of the app remains available. Network failures retry once except when an expense may already have been submitted. Unconfirmed expenses cannot be resent from the app.
 
 ## Checks
 

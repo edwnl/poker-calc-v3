@@ -1,0 +1,117 @@
+// Run only against a disposable local mongod. No real Beem transport is used.
+import assert from "node:assert/strict";
+import { MongoClient } from "mongodb";
+import { gameRequest, manageMembers } from "../src/lib/beem-games.ts";
+import { beem, Failure } from "../src/lib/beem-server.ts";
+import {
+  changeGame,
+  getGame,
+  insertGame,
+  reserveBeemRequest,
+} from "../src/lib/db.ts";
+
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27994";
+process.env.CLOUD_MONGODB_URI = "";
+process.env.BEEM_REQUEST_LIMIT = "3";
+process.env.BEEM_WINDOW_SECONDS = "60";
+const client = await new MongoClient(process.env.MONGODB_URI).connect();
+const db = client.db("poker");
+assert.equal(
+  (await db.listCollections().toArray()).length,
+  0,
+  "Use a fresh test database.",
+);
+const game = {
+  _id: "old",
+  groupId: "gg",
+  number: 1,
+  title: "Friday",
+  createdAt: new Date(),
+  players: [
+    { name: "Alice", buyIn: 100, cashOut: 150 },
+    { name: "Bob", buyIn: 100, cashOut: 140 },
+    { name: "Carl", buyIn: 100, cashOut: 10 },
+  ],
+};
+await db.collection<typeof game>("games").insertOne(game);
+const status = (gameId = "new") =>
+  gameRequest({ action: "status", gameId }, () => assert.fail());
+assert.equal((await status("old")).status, "sent");
+await insertGame({ ...game, _id: "new", number: 2 });
+assert.equal((await status()).missing.length, 3);
+const members = game.players.map(({ name }) => ({
+  handle: name.toLowerCase(),
+  member_id: name,
+  user_id: `uid-${name}`,
+}));
+beem.members = async () => members;
+const list = await manageMembers({ action: "refresh" });
+assert.ok("rows" in list);
+let revision = list.revision;
+for (const member of members) {
+  const body = {
+    action: "map",
+    ...member,
+    handle: `@${member.handle.toUpperCase()}`,
+    name: member.member_id,
+    revision,
+    member_id: "forged",
+  };
+  await assert.rejects(manageMembers({ ...body, user_id: "forged" }));
+  await assert.rejects(manageMembers({ ...body, name: "stranger" }));
+  const mapped = await manageMembers(body);
+  assert.ok("rows" in mapped);
+  assert.equal(
+    mapped.rows.find((r) => r.name === body.name)?.member_id,
+    member.member_id,
+  );
+  revision = mapped.revision;
+}
+const tasks: (() => Promise<void>)[] = [];
+const send = async () =>
+  gameRequest({ ...(await status()), action: "send", gameId: "new" }, (task) =>
+    tasks.push(task),
+  );
+const results = await Promise.allSettled([send(), send()]);
+assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+assert.equal(tasks.length, 1);
+const posts: string[] = [];
+beem.split = async (expense) => {
+  assert.match(expense.message, /Poker bot #2 Friday.*Sydney/);
+  assert.deepEqual(expense.payer_members, [
+    { amount: expense.amount, payer_member_id: "Carl" },
+  ]);
+  posts.push(expense.payee_member_id);
+  if (posts.length === 2) throw new Failure(422, "invalid");
+  return { id: String(posts.length), amount: expense.amount };
+};
+await tasks[0]();
+assert.equal((await status()).receipts.length, 1);
+await send();
+await tasks[1]();
+assert.deepEqual(posts, ["Alice", "Bob", "Bob"]);
+assert.equal((await status()).status, "sent");
+const saved = await getGame("new");
+assert.ok(saved);
+await changeGame(saved, { title: "Changed" }, "Edited");
+await assert.rejects(send());
+await insertGame({ ...game, _id: "uncertain", number: 3 });
+beem.split = async () => {
+  throw new Failure(502, "unknown");
+};
+await gameRequest(
+  { ...(await status("uncertain")), gameId: "uncertain", action: "send" },
+  (task) => tasks.push(task),
+);
+await tasks[2]();
+assert.equal((await status("uncertain")).status, "review");
+assert.equal(await reserveBeemRequest(true), 0);
+assert.ok((await reserveBeemRequest(true)) > 0);
+const slots = await Promise.all(
+  Array.from({ length: 10 }, () => reserveBeemRequest()),
+);
+assert.equal(slots.filter((n) => !n).length, 2);
+console.log(
+  "GG migration, mappings, concurrent sends, recovery and shared throttling passed",
+);
+process.exit(0);

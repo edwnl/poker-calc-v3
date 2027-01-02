@@ -1,5 +1,6 @@
 import { request } from "node:https";
-import { cents, type Member, validExpense } from "./beem.ts";
+import { cents, type Expense, type Member, validExpense } from "./beem.ts";
+import { reserveBeemRequest } from "./db.ts";
 
 const host = "coopers.letspay.com.au";
 const group = "/groups/group/8c62a453-04e7-4b41-9d40-d416213944a5";
@@ -15,7 +16,7 @@ const unavailable = "Beem unavailable. Check the WireGuard connection.";
 const uncertain =
   "Could not confirm the expense. Check GG in Beem before trying again.";
 
-class Failure extends Error {
+export class Failure extends Error {
   status: number;
   errors: unknown[];
   constructor(status: number, ...errors: unknown[]) {
@@ -78,9 +79,25 @@ const send: Send = (path, headers, data) =>
     req.end(data);
   });
 
-export function beemClient(refreshToken: string, transport: Send = send) {
+export function beemClient(
+  refreshToken: string,
+  transport: Send,
+  reserve: (expense: boolean) => Promise<number>,
+  now = Date.now,
+) {
   async function exchange(...args: Parameters<Send>) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      const expense = args[0].endsWith("/expenses");
+      for (;;) {
+        const wait = await reserve(expense);
+        if (!wait) break;
+        if (!expense)
+          throw new Failure(
+            429,
+            `Beem request limit reached. Try again in ${wait}s.`,
+          );
+        await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+      }
       try {
         return await transport(...args);
       } catch (error) {
@@ -90,7 +107,9 @@ export function beemClient(refreshToken: string, transport: Send = send) {
     throw new Failure(503, unavailable);
   }
   let refreshing: Promise<string> | undefined;
+  let cached: { token: string; expires: number } | undefined;
   async function authenticate() {
+    const started = now();
     if (!refreshToken) throw new Failure(503, "Beem is not configured.");
     const { status, body } = await exchange(
       "/v3/auth/token",
@@ -110,109 +129,97 @@ export function beemClient(refreshToken: string, transport: Send = send) {
       throw new Failure(502, "Beem authentication failed.");
     if (typeof body.refresh_token === "string" && body.refresh_token)
       refreshToken = body.refresh_token;
-    return body.access_token;
+    const ttl = Number(body.expires_in ?? 900);
+    cached = { token: body.access_token, expires: started + ttl * 1000 };
+    return cached.token;
   }
-  function refresh() {
+  async function refresh() {
+    if (cached && now() < cached.expires) return cached.token;
     refreshing ??= authenticate().finally(() => {
       refreshing = undefined;
     });
     return refreshing;
   }
 
-  return async (operation: "lookup" | "split", input: unknown) => {
-    try {
-      const handle =
-        typeof input === "string"
-          ? input.trim().replace(/^@/, "").toLowerCase()
-          : "";
-      const expense =
-        operation === "split" && validExpense(input) ? input : null;
-      if (operation === "lookup" ? !handle : !expense)
-        throw new Failure(
-          422,
-          "Check the handle, message and amounts in cents.",
-        );
-      let token = await refresh();
-      async function api(path: string, data?: string) {
-        const call = () =>
-          exchange(
-            path,
-            {
-              Authorization: `Bearer ${token}`,
-              "User-Agent":
-                "it.beem.app/5.23.3+20235 release (Android API 34 14 google sdk_gphone64_x86_64)",
-              "x-client-version": "5.23.3+20235",
-              "x-client-type": "Android",
-              ...(data
-                ? { "Content-Type": "application/json; charset=UTF-8" }
-                : {}),
-            },
-            data,
-          );
-        let response = await call();
-        if (response.status === 401) {
-          token = await refresh();
-          response = await call();
-        }
-        const { status, body } = response;
-        if (status === 422 && Array.isArray(body.errors))
-          throw new Failure(422, ...body.errors);
-        if (status !== 200)
-          throw new Failure(
-            502,
-            data && status >= 500 ? uncertain : "Beem rejected the request.",
-          );
-        return body;
-      }
-
-      const { members } = await api(group);
-      if (!Array.isArray(members))
-        throw new Failure(502, "Invalid GG response.");
-      const people: Member[] = members
-        .filter((m) => m?.id && m.user?.id && typeof m.user.handle === "string")
-        .map((m) => ({
-          member_id: m.id,
-          user_id: m.user.id,
-          handle: m.user.handle,
-        }));
-      if (!expense) {
-        const member = people.find((m) => m.handle.toLowerCase() === handle);
-        if (!member) throw new Failure(404, "not part of the GG group");
-        return Response.json(member);
-      }
-      const { amount, message, payee_member_id, payer_members } = expense;
-      const ids = new Set(people.map((m) => m.member_id));
-      if (
-        !ids.has(payee_member_id) ||
-        payer_members.some((p) => !ids.has(p.payer_member_id))
-      )
-        throw new Failure(422, "A participant is not part of the GG group.");
-      const { id, amount: confirmed } = await api(
-        `${group}/expenses`,
-        JSON.stringify({
-          amount,
-          message,
-          payee_member_id,
-          payer_members: payer_members.map(({ amount, payer_member_id }) => ({
-            amount,
-            payer_member_id,
-          })),
-        }),
+  async function api(path: string, data?: string) {
+    let token = await refresh();
+    const call = () =>
+      exchange(
+        path,
+        {
+          Authorization: `Bearer ${token}`,
+          "User-Agent":
+            "it.beem.app/5.23.3+20235 release (Android API 34 14 google sdk_gphone64_x86_64)",
+          "x-client-version": "5.23.3+20235",
+          "x-client-type": "Android",
+          ...(data
+            ? { "Content-Type": "application/json; charset=UTF-8" }
+            : {}),
+        },
+        data,
       );
-      if (typeof id !== "string" || !id || !cents(confirmed))
-        throw new Failure(502, uncertain);
-      return Response.json({ id, amount: confirmed });
-    } catch (error) {
-      const failure =
-        error instanceof Failure
-          ? error
-          : new Failure(502, "Beem request failed.");
-      return Response.json(
-        { errors: failure.errors },
-        { status: failure.status },
-      );
+    let response = await call();
+    if (response.status === 401) {
+      if (cached?.token === token) cached = undefined;
+      token = await refresh();
+      response = await call();
+      if (response.status === 401 && cached?.token === token)
+        cached = undefined;
     }
-  };
+    const { status, body } = response;
+    if (status === 422 && Array.isArray(body.errors))
+      throw new Failure(422, ...body.errors);
+    if (status !== 200)
+      throw new Failure(
+        502,
+        data && status >= 500 ? uncertain : "Beem rejected the request.",
+      );
+    return body;
+  }
+
+  async function members(): Promise<Member[]> {
+    const { members } = await api(group);
+    if (!Array.isArray(members)) throw new Failure(502, "Invalid GG response.");
+    return members
+      .filter(
+        (m) =>
+          typeof m?.id === "string" &&
+          m.id &&
+          typeof m.user?.id === "string" &&
+          m.user.id &&
+          typeof m.user.handle === "string" &&
+          m.user.handle,
+      )
+      .map((m) => ({
+        member_id: m.id,
+        user_id: m.user.id,
+        handle: m.user.handle,
+      }));
+  }
+  async function split(expense: Expense) {
+    if (!validExpense(expense)) throw new Failure(422, "Invalid expense.");
+    const { id, amount } = await api(
+      `${group}/expenses`,
+      JSON.stringify(expense),
+    );
+    if (
+      typeof id !== "string" ||
+      !id ||
+      !cents(amount) ||
+      amount !== expense.amount
+    )
+      throw new Failure(502, uncertain);
+    return { id, amount };
+  }
+  return { members, split };
 }
 
-export const beem = beemClient(process.env.BEEM_REFRESH_TOKEN ?? "");
+const shared = globalThis as typeof globalThis & {
+  pokerBeem?: ReturnType<typeof beemClient>;
+};
+shared.pokerBeem ??= beemClient(
+  process.env.BEEM_REFRESH_TOKEN ?? "",
+  send,
+  reserveBeemRequest,
+);
+export const beem = shared.pokerBeem;

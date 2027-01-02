@@ -11,6 +11,11 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27994:27017
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,5 +26,6 @@ jobs:
       - run: npm run check # lint and formatting
       - run: npm run typecheck
       - run: npm test
+      - run: node scripts/test-beem.ts
       - run: npm run build
       - run: docker build ./beem-tunnel

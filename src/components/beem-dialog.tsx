@@ -1,12 +1,10 @@
 "use client";
-
-import { X } from "lucide-react";
-import { useState } from "react";
-import { cents, type Member, randomShares, validExpense } from "@/lib/beem";
+import { useCallback, useEffect, useState } from "react";
+import type { Directory, Progress } from "@/lib/beem";
+import { money } from "@/lib/poker";
 import { Dialog } from "./dialog";
 
-type Person = Member & { share: string };
-type Receipt = { id: string; amount: number };
+type List = Directory & { names: string[] };
 
 async function post<T>(path: "lookup" | "split", body: unknown): Promise<T> {
   const response = await fetch(`/api/beem/${path}`, {
@@ -15,264 +13,221 @@ async function post<T>(path: "lookup" | "split", body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   const result = await response.json();
-  if (!response.ok)
-    throw new Error(
-      result.errors
-        .map((error: unknown) =>
-          typeof error === "string" ? error : JSON.stringify(error),
-        )
-        .join(" · "),
-    );
+  if (!response.ok) throw new Error(result.errors.join(" "));
   return result;
 }
 
 export function BeemDialog({ onClose }: { onClose: () => void }) {
-  const [people, setPeople] = useState<Person[]>([]);
-  const [handle, setHandle] = useState("");
-  const [total, setTotal] = useState("");
-  const [message, setMessage] = useState("");
+  const [list, setList] = useState<List>();
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [review, setReview] = useState(false);
-  const [receipt, setReceipt] = useState<Receipt>();
-  const [front, ...others] = people;
-  const amount = Number(total);
-  const expense = {
-    amount,
-    message,
-    payee_member_id: front?.member_id,
-    payer_members: others.map((p) => ({
-      payer_member_id: p.member_id,
-      amount: Number(p.share),
-    })),
-  };
-  const remainder =
-    amount - others.reduce((sum, p) => sum + Number(p.share), 0);
-  const valid = validExpense(expense);
+  const [notice, setNotice] = useState("");
+  const load = useCallback(async (action: string, params = {}) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const data = await post<List>("lookup", { action, ...params });
+      setList(data);
+      if (action === "refresh") setNotice(`${data.rows.length} members in GG`);
+      if (action === "map") setNotice("Mapping saved");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load GG.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load("saved");
+  }, [load]);
+  const filter = search.trim().replace(/^@/, "").toLowerCase();
+  const matches = list?.rows.filter((m) =>
+    m.handle.toLowerCase().includes(filter),
+  );
+  return (
+    <Dialog
+      title="GG members"
+      subtitle="Beem identities are read-only. Choose a website player to link each account."
+      onClose={onClose}
+    >
+      <fieldset disabled={busy} className="space-y-4 text-sm">
+        <div className="flex gap-2">
+          <input
+            type="search"
+            aria-label="Find by handle"
+            className="field"
+            placeholder="Find @handle"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => load("refresh")}
+          >
+            Refresh GG
+          </button>
+        </div>
+        <div
+          role="status"
+          className={`sticky top-0 z-10 bg-bg py-2 ${error ? "text-loss" : "text-muted"}`}
+        >
+          {busy
+            ? "Loading..."
+            : error ||
+              notice ||
+              "Saving verifies each handle against live GG membership."}
+        </div>
+        {matches?.length === 0 && (
+          <p>No matching members. Refresh GG to check for new handles.</p>
+        )}
+        <div className="divide-y divide-line">
+          {matches?.map((row) => (
+            <form
+              className="flex flex-wrap items-center gap-3 py-3"
+              key={`${row.user_id}-${list?.revision}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void load("map", {
+                  revision: list?.revision,
+                  handle: row.handle,
+                  user_id: row.user_id,
+                  name: new FormData(e.currentTarget).get("player"),
+                });
+              }}
+            >
+              <div className="min-w-0 flex-auto">
+                <p className="font-medium">@{row.handle}</p>
+                <p className="break-all text-xs text-muted">
+                  Member ID {row.member_id}
+                </p>
+                <p className="break-all text-xs text-muted">
+                  User ID {row.user_id}
+                </p>
+              </div>
+              <div className="flex w-full gap-2 sm:w-72">
+                <select
+                  className="field"
+                  aria-label={`Website player for @${row.handle}`}
+                  name="player"
+                  key={row.name}
+                  defaultValue={row.name}
+                >
+                  <option value="">Unmapped</option>
+                  {row.name && !list?.names.includes(row.name) && (
+                    <option disabled value={row.name}>
+                      {row.name} (missing)
+                    </option>
+                  )}
+                  {list?.names.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn" type="submit">
+                  Save
+                </button>
+              </div>
+            </form>
+          ))}
+        </div>
+      </fieldset>
+    </Dialog>
+  );
+}
 
-  async function run(action: () => Promise<void>) {
+export function GamePayments({ gameId }: { gameId: string }) {
+  const [state, setState] = useState<Progress>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try {
+      const data = await post<Progress>("split", { action: "status", gameId });
+      setState(data);
+    } catch {
+      setError("Unable to check requests. Reopen the game.");
+    }
+  }, [gameId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    if (state?.status !== "sending") return;
+    const timer = setInterval(load, 3000);
+    return () => clearInterval(timer);
+  }, [state?.status, load]);
+
+  async function send() {
+    if (!state || busy) return;
     setBusy(true);
     setError("");
     try {
-      await action();
-    } catch (e) {
-      setError(
-        e instanceof Error &&
-          !(e instanceof TypeError || e instanceof SyntaxError)
-          ? e.message
-          : review
-            ? "Check GG in Beem before trying again."
-            : "Lookup failed. Please retry.",
+      setState(
+        await post<Progress>("split", {
+          action: "send",
+          gameId,
+          version: state.version,
+          revision: state.revision,
+        }),
       );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Check GG before retrying.");
+      await load();
     } finally {
       setBusy(false);
     }
   }
 
-  async function add() {
-    const member = await post<Member>("lookup", { handle });
-    if (people.some((p) => p.member_id === member.member_id))
-      throw new Error("Already included.");
-    setPeople([...people, { ...member, share: "" }]);
-    setHandle("");
-  }
-
+  if (!state)
+    return (
+      <p className="mb-4 text-sm text-muted">
+        {error || "Checking Beem requests..."}
+      </p>
+    );
   return (
-    <Dialog
-      title="Beem · GG"
-      subtitle={review ? "Review expense" : "Group expense in cents"}
-      size="sm:max-w-md"
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-    >
-      {receipt ? (
-        <div className="space-y-3" role="status">
-          <p className="font-semibold">Expense created · {receipt.amount}¢</p>
-          <p className="break-all text-sm text-muted">
-            Expense ID {receipt.id}
-          </p>
-          <button type="button" className="btn w-full" onClick={onClose}>
-            Done
-          </button>
-        </div>
+    <section className="mb-4 space-y-2 text-sm">
+      {state.status === "sent" ? (
+        <p className="text-muted">Beem requests sent</p>
+      ) : state.status === "sending" ? (
+        <p role="status">
+          Sending GG splits one at a time ({state.receipts.length}/{state.total}
+          ).
+        </p>
       ) : (
-        <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
-          {review ? (
-            <p className="break-words font-semibold">
-              {message} · {amount}¢
-            </p>
-          ) : (
-            <>
-              <div className="flex gap-2">
-                <label className="w-1/3">
-                  Total (¢)
-                  <input
-                    className="field mt-1"
-                    inputMode="numeric"
-                    placeholder="100"
-                    value={total}
-                    onChange={(e) => {
-                      if (/^\d*$/.test(e.target.value))
-                        setTotal(e.target.value);
-                    }}
-                  />
-                </label>
-                <label className="min-w-0 flex-1">
-                  Message
-                  <input
-                    className="field mt-1"
-                    placeholder="Dinner"
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                  />
-                </label>
-              </div>
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(add);
-                }}
-              >
-                <input
-                  className="field"
-                  aria-label="Beem handle"
-                  placeholder={
-                    front ? "Payer handle" : "Who paid? Enter a handle"
-                  }
-                  value={handle}
-                  onChange={(e) => setHandle(e.target.value)}
-                  required
-                />
-                <button className="btn" type="submit" disabled={!handle.trim()}>
-                  {busy ? "Checking…" : "Look up & add"}
-                </button>
-              </form>
-            </>
-          )}
-          {front && (
-            <div className="divide-y divide-line border-y border-line">
-              {people.map((p) => (
-                <div key={p.member_id} className="flex items-center gap-2 py-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">@{p.handle}</p>
-                    <p className="text-xs text-muted">
-                      {p === front ? "Paid upfront" : "Owes"} · part of GG
-                    </p>
-                  </div>
-                  {p === front ? (
-                    <span className={remainder < 0 ? "text-loss" : ""}>
-                      {total ? `${remainder}¢` : "—"} share
-                    </span>
-                  ) : review ? (
-                    <span>{p.share}¢</span>
-                  ) : (
-                    <input
-                      aria-label={`${p.handle} owes in cents`}
-                      className="field max-w-24 text-right"
-                      inputMode="numeric"
-                      placeholder="Cents"
-                      value={p.share}
-                      onChange={(e) => {
-                        const share = e.target.value;
-                        if (/^\d*$/.test(share))
-                          setPeople(
-                            people.map((other) =>
-                              other === p ? { ...p, share } : other,
-                            ),
-                          );
-                      }}
-                    />
-                  )}
-                  {!review && (
-                    <button
-                      type="button"
-                      className="p-2 text-muted"
-                      aria-label={`Remove ${p.handle}`}
-                      onClick={() => {
-                        setPeople(people.filter((other) => other !== p));
-                        setError("");
-                      }}
-                    >
-                      <X size={16} />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          {error && (
-            <p className="break-words text-loss" role="alert">
-              {error}
-            </p>
-          )}
-          {review ? (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setReview(false);
-                  setError("");
-                }}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary flex-1"
-                onClick={() =>
-                  run(async () =>
-                    setReceipt(await post<Receipt>("split", expense)),
-                  )
-                }
-              >
-                {busy ? "Sending…" : "Create GG expense"}
-              </button>
-            </div>
-          ) : (
-            <>
-              <p className="text-xs text-muted">
-                Add the person who paid first. Each payer owes at least 1¢. The
-                remaining amount is the first person’s share.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={
-                    !others.length || !cents(amount) || amount < others.length
-                  }
-                  onClick={() => {
-                    const shares = randomShares(amount, others.length);
-                    setPeople([
-                      front,
-                      ...others.map((p, i) => ({
-                        ...p,
-                        share: String(shares[i]),
-                      })),
-                    ]);
-                  }}
-                >
-                  Random split
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary flex-1"
-                  disabled={!valid || !!handle.trim()}
-                  onClick={() => {
-                    setReview(true);
-                    setError("");
-                  }}
-                >
-                  Review split
-                </button>
-              </div>
-            </>
-          )}
-        </fieldset>
+        state.status === "ready" &&
+        state.total > 0 &&
+        (state.missing.length ? (
+          <p className="text-muted">
+            Map these players in Admin before requesting payments:{" "}
+            {state.missing.join(", ")}
+          </p>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={send}
+          >
+            {busy
+              ? "Checking GG..."
+              : state.receipts.length
+                ? "Request remaining payments"
+                : "Request payments via Beem"}
+          </button>
+        ))
       )}
-    </Dialog>
+      {state.receipts.map((r) => (
+        <p key={r.id} className="break-words text-xs text-muted">
+          {r.to} requested {money(r.amount)} - {r.id}
+        </p>
+      ))}
+      {(error || state.error) && (
+        <p className="text-loss" role="alert">
+          {error || state.error}
+        </p>
+      )}
+    </section>
   );
 }

@@ -4,6 +4,7 @@ import {
   type Db,
   MongoClient,
 } from "mongodb";
+import type { Batch, Directory } from "./beem.ts";
 import {
   type Alias,
   type Game,
@@ -21,7 +22,8 @@ type GameState = Pick<Game, "groupId" | "number" | "title" | "players"> & {
   deletedAt?: Date;
 };
 
-type GameDoc = GameState & {
+export type GameDoc = GameState & {
+  beem?: Batch;
   _id: string;
   /** What the game looked like before each edit, oldest first. */
   versions?: (GameState & { replacedAt: Date; note: string })[];
@@ -48,6 +50,13 @@ const DB_NAME = "poker";
 const options = { serverSelectionTimeoutMS: 5_000, socketTimeoutMS: 20_000 };
 
 const collections = (db: Db) => ({
+  members: db.collection<Directory & { _id: string }>("beemMembers"),
+  limits: db.collection<{
+    _id: string;
+    accepted: boolean;
+    retryAt: Date;
+    now: Date;
+  }>("beemLimits"),
   groups: db.collection<GroupDoc>("groups"),
   games: db.collection<GameDoc>("games"),
 });
@@ -114,9 +123,14 @@ async function connect() {
       // backup. Groups go last, as they mark the restore as finished.
       const cloud = collections(state.cloud);
       await copy(cloud.games, local.games);
+      await copy(cloud.members, local.members);
       await copy(cloud.groups, local.groups);
     }
   }
+  await local.games.updateMany(
+    { beem: { $exists: false } },
+    { $set: { beem: { status: "sent", receipts: [] } } },
+  );
   return db;
 }
 
@@ -140,6 +154,7 @@ export function backup() {
       const cloud = collections(state.cloud);
       await copy(local.groups, cloud.groups);
       await copy(local.games, cloud.games);
+      await copy(local.members, cloud.members);
       state.backup = "ok";
     } catch (error) {
       state.backup = "failing";
@@ -152,6 +167,140 @@ export function backup() {
 }
 
 export const backupStatus = () => state.backup;
+
+export async function directory() {
+  const { members, games } = await getCollections();
+  const doc = await members.findOne({ _id: "gg" });
+  const names = await games.distinct("players.name");
+  return {
+    revision: doc?.revision ?? 0,
+    rows: doc?.rows ?? [],
+    names: Array.from(new Map(names.map((n) => [nameKey(n), n])).values()).sort(
+      (a, b) => a.localeCompare(b),
+    ),
+  };
+}
+
+export async function storeDirectory({ revision, rows }: Directory) {
+  const { members } = await getCollections();
+  try {
+    const result = await members.replaceOne(
+      { _id: "gg", revision },
+      { revision: revision + 1, rows },
+      { upsert: revision === 0 },
+    );
+    if (!result.modifiedCount && !result.upsertedCount) return false;
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) return false;
+    throw error;
+  }
+  void backup();
+  return true;
+}
+
+// Compare the entire prior batch so only its owner can advance the cursor.
+export async function updateBatch(game: GameDoc, next: Batch, claim = false) {
+  const { games } = await getCollections();
+  const result = await games.updateOne(
+    {
+      _id: game._id,
+      beem: game.beem,
+      ...(claim
+        ? {
+            players: game.players,
+            deletedAt: { $exists: false },
+            groupId: game.groupId,
+            number: game.number,
+            title: game.title,
+            createdAt: game.createdAt,
+          }
+        : {}),
+    },
+    { $set: { beem: next } },
+  );
+  if (!result.matchedCount) return false;
+  game.beem = next;
+  await backup();
+  return true;
+}
+
+// One atomic rolling window for all admins, Next workers and restarts.
+export async function reserveBeemRequest(expense = false) {
+  const { limits } = await getCollections();
+  const positive = (value: string | undefined, fallback: number) =>
+    Number.isSafeInteger(Number(value)) && Number(value) > 0
+      ? Number(value)
+      : fallback;
+  const limit = positive(process.env.BEEM_REQUEST_LIMIT, 10);
+  const windowMs = positive(process.env.BEEM_WINDOW_SECONDS, 60) * 1000;
+  const result = await limits.findOneAndUpdate(
+    { _id: "gg" },
+    [
+      {
+        $set: {
+          now: "$$NOW",
+          times: {
+            $filter: {
+              input: { $ifNull: ["$times", []] },
+              cond: { $gt: ["$$this", { $subtract: ["$$NOW", windowMs] }] },
+            },
+          },
+        },
+      },
+      {
+        $set: {
+          accepted: { $lt: [{ $size: "$times" }, limit] },
+          retryAt: { $add: [{ $first: "$times" }, windowMs] },
+        },
+      },
+      ...(expense
+        ? [
+            {
+              $set: {
+                accepted: {
+                  $and: [
+                    "$accepted",
+                    { $lte: [{ $ifNull: ["$nextExpense", "$$NOW"] }, "$$NOW"] },
+                  ],
+                },
+                retryAt: { $cond: ["$accepted", "$nextExpense", "$retryAt"] },
+              },
+            },
+            {
+              $set: {
+                nextExpense: {
+                  $cond: [
+                    "$accepted",
+                    { $add: ["$$NOW", 6000] },
+                    "$nextExpense",
+                  ],
+                },
+              },
+            },
+          ]
+        : []),
+      {
+        $set: {
+          times: {
+            $cond: [
+              "$accepted",
+              { $concatArrays: ["$times", ["$$NOW"]] },
+              "$times",
+            ],
+          },
+        },
+      },
+    ],
+    { upsert: true, returnDocument: "after" },
+  );
+  if (!result) throw new Error("Missing request limit");
+  return result.accepted
+    ? 0
+    : Math.max(
+        1,
+        Math.ceil((result.retryAt.getTime() - result.now.getTime()) / 1000),
+      );
+}
 
 const day = new Intl.DateTimeFormat("en-AU", {
   day: "numeric",
@@ -248,7 +397,10 @@ export async function renameGroup(id: string, name: string) {
 }
 
 export async function insertGame(game: GameDoc) {
-  await (await getCollections()).games.insertOne(game);
+  await (await getCollections()).games.insertOne({
+    ...game,
+    beem: { status: "ready", receipts: [] },
+  });
 }
 
 export async function getGame(id: string) {
@@ -257,7 +409,7 @@ export async function getGame(id: string) {
 
 /** Changes a game and keeps what it was before. */
 export async function changeGame(
-  { _id, versions, ...before }: GameDoc,
+  { _id, versions, beem, ...before }: GameDoc,
   changes: Partial<GameState>,
   note: string,
 ) {

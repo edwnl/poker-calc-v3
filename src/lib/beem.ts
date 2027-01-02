@@ -10,20 +10,6 @@ export function cents(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-export function randomShares(total: number, count: number) {
-  if (!cents(total) || !cents(count) || total < count)
-    throw new Error("Allow at least one cent per payer.");
-  // Random weights include the person who paid. Rounding stays with them.
-  const weights = Array.from(
-    { length: count + 1 },
-    () => Math.random() + Number.EPSILON,
-  );
-  const sum = weights.reduce((a, b) => a + b);
-  return weights
-    .slice(1)
-    .map((w) => 1 + Math.floor(((total - count) * w) / sum));
-}
-
 export function validExpense(value: unknown): value is Expense {
   if (!value || typeof value !== "object") return false;
   const { amount, message, payee_member_id, payer_members } = value as Expense;
@@ -54,3 +40,22 @@ export function validExpense(value: unknown): value is Expense {
   }
   return true;
 }
+
+export type Directory = {
+  revision: number;
+  rows: (Member & { name: string })[];
+};
+export type Receipt = { to: string; id: string; amount: number };
+export type Batch = {
+  status: "ready" | "sending" | "sent" | "review";
+  receipts: Receipt[];
+  settlement?: string;
+  updatedAt?: number;
+  error?: string;
+};
+export type Progress = Pick<Batch, "status" | "receipts" | "error"> & {
+  total: number;
+  missing: string[];
+  revision: number;
+  version: string;
+};

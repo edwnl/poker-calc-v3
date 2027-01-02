@@ -6,6 +6,7 @@ import { archiveGame, getVersions, restoreVersion } from "@/app/actions";
 import { closePopup, navigate, openPopup } from "@/lib/navigation";
 import { type Game, mergePlayers } from "@/lib/poker";
 import { useApp } from "./app";
+import { GamePayments } from "./beem-dialog";
 import { Dialog } from "./dialog";
 import { Settlement } from "./settlement";
 import { ShareButton } from "./share-button";
@@ -73,6 +74,7 @@ function AdminTools({ game, archived }: { game: Game; archived: boolean }) {
 
   return (
     <div className="mt-6 border-t border-line pt-5">
+      {!archived && <GamePayments key={game.id} gameId={game.id} />}
       <div className="flex flex-wrap justify-end gap-2">
         {asked ? (
           <>

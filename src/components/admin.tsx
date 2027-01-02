@@ -16,7 +16,7 @@ const BACKUP = {
 export function AdminDialog({ onClose }: { onClose: () => void }) {
   const { admin, backup } = useApp();
   const [wrong, setWrong] = useState(false);
-  const [split, setSplit] = useState(false);
+  const [members, setMembers] = useState(false);
   const [pending, startTransition] = useTransition();
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -29,7 +29,7 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
     });
   }
 
-  if (admin && split) return <BeemDialog onClose={onClose} />;
+  if (admin && members) return <BeemDialog onClose={onClose} />;
 
   return (
     <Dialog title="Admin" size="sm:max-w-sm" onClose={onClose}>
@@ -39,9 +39,9 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             className="btn btn-primary w-full"
-            onClick={() => setSplit(true)}
+            onClick={() => setMembers(true)}
           >
-            Split a Beem expense
+            Manage GG members
           </button>
           <button
             type="button"
