@@ -192,8 +192,16 @@ export function beemClient(
         cached = undefined;
     }
     const { status, body } = response;
-    if (status === 422 && Array.isArray(body.errors))
-      throw new Failure(422, ...body.errors);
+    if (status === 400 || status === 422) {
+      if (Array.isArray(body.errors) && body.errors.length)
+        throw new Failure(status, ...body.errors);
+      throw new Failure(
+        status,
+        typeof body.message === "string" && body.message
+          ? body.message
+          : "Beem rejected the request. Check amounts and refresh GG mappings.",
+      );
+    }
     if (status !== 200)
       throw new Failure(
         502,

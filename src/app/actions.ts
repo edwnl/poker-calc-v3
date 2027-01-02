@@ -4,6 +4,7 @@ import { ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { isAdmin, signIn, signOut } from "@/lib/auth";
+import { paymentHistory } from "@/lib/beem";
 import {
   backup,
   changeGame,
@@ -183,9 +184,9 @@ export async function renamePlayer(from: string, to: string, groupId?: string) {
 
 /** Every version of a game, newest first. */
 export async function getVersions(id: string) {
-  if (!(await isAdmin())) return [];
+  if (!(await isAdmin())) return { versions: [], payments: [] };
   const game = await getGame(String(id));
-  if (!game) return [];
+  if (!game) return { versions: [], payments: [] };
   const { groups } = await getData();
   const { versions = [], ...current } = game;
   const states = [...versions, current].map((state) => ({
@@ -195,15 +196,18 @@ export async function getVersions(id: string) {
     links: state.links ?? [],
     players: state.players,
   }));
-  return states
-    .map((state, i) => ({
-      index: i,
-      note: i ? versions[i - 1].note : "Original",
-      time: i ? formatTime(versions[i - 1].replacedAt) : "",
-      changes: i ? describeChanges(states[i - 1], state) : [],
-      current: i === versions.length,
-    }))
-    .reverse();
+  return {
+    payments: paymentHistory(game.beem),
+    versions: states
+      .map((state, i) => ({
+        index: i,
+        note: i ? versions[i - 1].note : "Original",
+        time: i ? formatTime(versions[i - 1].replacedAt) : "",
+        changes: i ? describeChanges(states[i - 1], state) : [],
+        current: i === versions.length,
+      }))
+      .reverse(),
+  };
 }
 
 /** Brings back an old version, as a new one. Group and number stay. */

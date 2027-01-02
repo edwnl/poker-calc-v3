@@ -12,7 +12,7 @@ export function Settlement({
   players: Player[];
   onPlayer?: (name: string) => void;
   progress?: ReactNode;
-  payout?: (name: string, amount: number) => ReactNode;
+  payout?: (name: string) => ReactNode;
 }) {
   const groups = requests(players);
   return (
@@ -90,7 +90,7 @@ export function Settlement({
                   </li>
                 ))}
               </ul>
-              {payout?.(to, total)}
+              {payout?.(to)}
             </div>
           ))}
           {!groups.length && <p className="text-muted">All square</p>}

@@ -46,6 +46,12 @@ export type Directory = {
   rows: (Member & { name: string })[];
 };
 export type Receipt = { to: string; id: string; amount: number };
+export type PaymentEvent = {
+  action: "sent" | "resolved" | "reopened";
+  to: string;
+  amount: number;
+  at?: number;
+};
 export type Activity = {
   phase: "delay" | "limit" | "auth" | "checking" | "posting";
   until?: number;
@@ -55,6 +61,7 @@ export type Activity = {
 export type Batch = {
   status: "ready" | "sending" | "sent" | "review";
   receipts: Receipt[];
+  history?: PaymentEvent[];
   settlement?: string;
   updatedAt?: number;
   error?: string;
@@ -63,6 +70,14 @@ export type Batch = {
   traceId?: string;
   failedTo?: string;
 };
+// Older receipts predate the event log. Don't invent timestamps for them.
+export function paymentHistory(batch?: Batch): PaymentEvent[] {
+  return (
+    batch?.history ??
+    batch?.receipts.map(({ to, amount }) => ({ action: "sent", to, amount })) ??
+    []
+  );
+}
 export type Progress = Omit<Batch, "settlement" | "updatedAt"> & {
   total: number;
   legacy: boolean;

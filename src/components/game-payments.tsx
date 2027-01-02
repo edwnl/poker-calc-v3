@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Activity, Progress } from "@/lib/beem";
 import { money } from "@/lib/poker";
 import { post } from "./beem-dialog";
+import { Dialog } from "./dialog";
 
 function activityLabel(active: Activity, serverTime: number) {
   const seconds = Math.max(
@@ -25,18 +26,16 @@ function activityLabel(active: Activity, serverTime: number) {
   }
 }
 
-type Action = "resolve" | "reopen" | "send" | "resend";
+type Action = "resolve" | "reopen" | "send";
 type Run = (action: Action, to?: string, receiptId?: string) => void;
 
 function PayoutActions({
   to,
-  amount,
   state,
   run,
   busy,
 }: {
   to: string;
-  amount: number;
   state: Progress;
   run: Run;
   busy: boolean;
@@ -44,12 +43,13 @@ function PayoutActions({
   const [confirm, setConfirm] = useState(false);
   const receipts = state.receipts.filter((r) => r.to === to);
   const last = receipts.at(-1);
-  const resolved = state.resolved?.includes(to);
+  const resolved = !!last || state.resolved?.includes(to);
   const missing = state.missing.find((m) => m.to === to);
   const active = state.active;
   const current = active?.to === to;
   const queued =
     active && active.queue.indexOf(to) > active.queue.indexOf(active.to);
+  const link = "py-2 font-medium text-muted hover:text-fg hover:underline";
   const locked = state.status === "review" || state.legacy;
   return (
     <div className="space-y-2 border-t border-line py-2 text-xs">
@@ -80,7 +80,7 @@ function PayoutActions({
       ) : queued ? (
         <p className="text-muted">Queued</p>
       ) : null}
-      {resolved && <p className="font-medium text-win">Resolved locally</p>}
+      {resolved && !last && <p className="font-medium text-win">Resolved</p>}
       {!locked && !resolved && missing && (
         <p className="text-warn">
           Map {missing.names.join(", ")} in Admin to request this payout.
@@ -90,52 +90,69 @@ function PayoutActions({
       {!state.legacy && (
         <fieldset
           disabled={busy || !!active}
-          className="min-w-0 disabled:opacity-50"
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2 disabled:opacity-50"
         >
-          {confirm && last && !resolved && !locked ? (
-            <div className="space-y-2 rounded-lg bg-soft p-3">
-              <p>
-                Create another {money(amount)} split for {to}? The previous
-                request stays in Beem.
-              </p>
-              <div className="flex gap-4">
-                <button
-                  type="button"
-                  className="font-semibold text-loss"
-                  onClick={() => {
-                    setConfirm(false);
-                    run("resend", to, last.id);
-                  }}
-                >
-                  Send again
-                </button>
-                <button type="button" onClick={() => setConfirm(false)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {!resolved && !missing && !locked && (
-                <button
-                  type="button"
-                  className="rounded-lg bg-soft px-3 py-2 font-medium hover:underline"
-                  onClick={() => (last ? setConfirm(true) : run("send", to))}
-                >
-                  {last ? "Request again" : "Request payout"}
-                </button>
-              )}
+          {!resolved && !missing && !locked && (
+            <button
+              type="button"
+              className={link}
+              onClick={() => run("send", to)}
+            >
+              Request payout
+            </button>
+          )}
+          <button
+            type="button"
+            className={`ml-auto ${link}`}
+            onClick={() => {
+              if (last) setConfirm(true);
+              else run(resolved ? "reopen" : "resolve", to);
+            }}
+          >
+            {resolved ? "Mark unresolved" : "Mark resolved"}
+          </button>
+        </fieldset>
+      )}
+      {confirm && last && (
+        <Dialog
+          title="Mark unresolved?"
+          size="sm:max-w-md"
+          onClose={() => setConfirm(false)}
+        >
+          <div className="space-y-4 text-sm">
+            <p>
+              The last split for {to} ({money(last.amount)}) was sent with ID{" "}
+              <span className="select-all break-all font-medium">
+                {last.id}
+              </span>
+              .
+            </p>
+            <p>
+              Remove this ID from the payout and allow another request? The
+              split stays in Beem. Sending again creates a separate expense.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                className="ml-auto py-2 font-medium text-muted hover:text-fg"
-                title="Local only. This never changes Beem."
-                onClick={() => run(resolved ? "reopen" : "resolve", to)}
+                className="btn"
+                onClick={() => setConfirm(false)}
               >
-                {resolved ? "Mark unresolved" : "Mark resolved"}
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || !!active}
+                onClick={() => {
+                  setConfirm(false);
+                  run("reopen", to, last.id);
+                }}
+              >
+                Remove ID and reopen
               </button>
             </div>
-          )}
-        </fieldset>
+          </div>
+        </Dialog>
       )}
     </div>
   );
@@ -236,6 +253,7 @@ export function useGamePayments(gameId?: string) {
   const finished = active ? active.queue.indexOf(active.to) : done;
   const total = active ? active.queue.length : state.total;
   return {
+    history: state.history,
     button: ((state.status === "ready" && pending.length > 0) || !!active) && (
       <button
         type="button"
@@ -270,7 +288,7 @@ export function useGamePayments(gameId?: string) {
                         ? "Needs review"
                         : blocked
                           ? "Missing player mappings"
-                          : "Sent or resolved"}
+                          : "Resolved"}
               </span>
               <span className="shrink-0 tabular-nums">
                 {finished} / {total}
@@ -292,15 +310,8 @@ export function useGamePayments(gameId?: string) {
         {state.error && !state.failedTo && <ErrorNotice state={state} />}
       </div>
     ),
-    payout: (to: string, amount: number) => (
-      <PayoutActions
-        key={to}
-        to={to}
-        amount={amount}
-        state={state}
-        busy={busy}
-        run={run}
-      />
+    payout: (to: string) => (
+      <PayoutActions key={to} to={to} state={state} busy={busy} run={run} />
     ),
   };
 }

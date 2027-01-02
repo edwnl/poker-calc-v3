@@ -3,8 +3,9 @@
 import { ArrowUpRight } from "lucide-react";
 import { type ReactNode, useEffect, useState, useTransition } from "react";
 import { archiveGame, getVersions, restoreVersion } from "@/app/actions";
+import type { PaymentEvent } from "@/lib/beem";
 import { closePopup, navigate, openPopup } from "@/lib/navigation";
-import { type Game, mergePlayers } from "@/lib/poker";
+import { type Game, mergePlayers, money } from "@/lib/poker";
 import { useApp } from "./app";
 import { Dialog } from "./dialog";
 import { useGamePayments } from "./game-payments";
@@ -23,16 +24,11 @@ export function GameDialog({ game }: { game: Game }) {
       title={game.title}
       subtitle={`#${game.number} · ${group?.name} · ${game.date}${archived ? " · Archived" : ""}`}
       action={
-        <div
-          className={`flex items-center gap-2 ${payments.button ? "max-sm:order-last max-sm:w-full" : ""}`}
-        >
-          {payments.button}
-          <ShareButton
-            title={`#${game.number} ${game.title}`}
-            players={players}
-            link={!archived}
-          />
-        </div>
+        <ShareButton
+          title={`#${game.number} ${game.title}`}
+          players={players}
+          link={!archived}
+        />
       }
       onClose={closePopup}
     >
@@ -54,12 +50,22 @@ export function GameDialog({ game }: { game: Game }) {
           <ArrowUpRight size={14} />
         </a>
       ))}
-      {admin && <AdminTools game={game} archived={archived} />}
+      {admin && (
+        <AdminTools game={game} archived={archived} payments={payments} />
+      )}
     </Dialog>
   );
 }
 
-function AdminTools({ game, archived }: { game: Game; archived: boolean }) {
+function AdminTools({
+  game,
+  archived,
+  payments,
+}: {
+  game: Game;
+  archived: boolean;
+  payments: ReturnType<typeof useGamePayments>;
+}) {
   const [asked, setAsked] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -90,6 +96,7 @@ function AdminTools({ game, archived }: { game: Game; archived: boolean }) {
           </>
         ) : (
           <>
+            {payments.button}
             {button(showHistory ? "Hide history" : "History", () =>
               setShowHistory(!showHistory),
             )}
@@ -108,14 +115,20 @@ function AdminTools({ game, archived }: { game: Game; archived: boolean }) {
           </>
         )}
       </div>
-      {showHistory && <History game={game} />}
+      {showHistory && <History game={game} payments={payments.history} />}
     </div>
   );
 }
 
 /** Every version of the game, newest first. */
-function History({ game }: { game: Game }) {
-  const [versions, setVersions] =
+function History({
+  game,
+  payments,
+}: {
+  game: Game;
+  payments?: PaymentEvent[];
+}) {
+  const [data, setVersions] =
     useState<Awaited<ReturnType<typeof getVersions>>>();
   const [pending, startTransition] = useTransition();
 
@@ -130,41 +143,78 @@ function History({ game }: { game: Game }) {
     });
   }
 
-  if (!versions) return null;
+  if (!data) return null;
+  const events = payments ?? data.payments;
   return (
-    <ol className="mt-4 animate-fade text-sm">
-      {versions.map((version) => (
-        <li
-          key={version.index}
-          className="flex items-start justify-between gap-4 border-t border-line py-3"
-        >
-          <div className="min-w-0">
-            <p>
-              <span className="font-medium">{version.note}</span>
-              <span className="text-muted">
-                {version.time && ` · ${version.time}`}
-              </span>
-            </p>
-            {version.changes.map((change) => (
-              <p key={change} className="text-xs break-words text-muted">
-                {change}
-              </p>
+    <>
+      {events.length > 0 && (
+        <section className="mt-5 text-sm">
+          <h3 className="mb-2 font-medium">Beem history</h3>
+          <ol>
+            {events.toReversed().map((event, i) => (
+              <li
+                key={`${event.to}-${event.at ?? i}-${event.action}`}
+                className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2"
+              >
+                <span>
+                  {event.to} · {money(event.amount)} ·{" "}
+                  {event.action === "sent"
+                    ? "Split sent"
+                    : event.action === "reopened"
+                      ? "Marked unresolved"
+                      : "Marked resolved"}
+                </span>
+                {event.at && (
+                  <time
+                    className="text-xs text-muted"
+                    dateTime={new Date(event.at).toISOString()}
+                  >
+                    {new Date(event.at).toLocaleString("en-AU", {
+                      dateStyle: "medium",
+                      timeStyle: "medium",
+                      timeZone: "Australia/Sydney",
+                    })}
+                  </time>
+                )}
+              </li>
             ))}
-          </div>
-          {version.current ? (
-            <span className="text-xs text-muted">Current</span>
-          ) : (
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => restore(version.index)}
-              className="shrink-0 text-xs font-medium underline underline-offset-2"
-            >
-              Restore
-            </button>
-          )}
-        </li>
-      ))}
-    </ol>
+          </ol>
+        </section>
+      )}
+      <ol className="mt-4 animate-fade text-sm">
+        {data.versions.map((version) => (
+          <li
+            key={version.index}
+            className="flex items-start justify-between gap-4 border-t border-line py-3"
+          >
+            <div className="min-w-0">
+              <p>
+                <span className="font-medium">{version.note}</span>
+                <span className="text-muted">
+                  {version.time && ` · ${version.time}`}
+                </span>
+              </p>
+              {version.changes.map((change) => (
+                <p key={change} className="text-xs break-words text-muted">
+                  {change}
+                </p>
+              ))}
+            </div>
+            {version.current ? (
+              <span className="text-xs text-muted">Current</span>
+            ) : (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => restore(version.index)}
+                className="shrink-0 text-xs font-medium underline underline-offset-2"
+              >
+                Restore
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }

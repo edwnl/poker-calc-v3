@@ -142,7 +142,7 @@ test("network retry is limited and throttling blocks transport", async () => {
 });
 
 test("validation errors and missing receipts never count as success", async () => {
-  for (const status of [422, 200]) {
+  for (const status of [400, 422, 200]) {
     const api = beemClient(
       "secret",
       async (path) =>
@@ -153,7 +153,8 @@ test("validation errors and missing receipts never count as success", async () =
     );
     await assert.rejects(
       api.split(expense),
-      (e) => e instanceof Failure && e.status === (status === 422 ? 422 : 502),
+      (e) =>
+        e instanceof Failure && e.status === (status === 200 ? 502 : status),
     );
   }
 });

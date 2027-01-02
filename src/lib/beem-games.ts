@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Activity, Batch, Directory, Member, Progress } from "./beem.ts";
+import { paymentHistory } from "./beem.ts";
 import { beem, Failure } from "./beem-server.ts";
 import { BeemTrace } from "./beem-trace.ts";
 import {
@@ -128,6 +129,7 @@ function progressFor(
   }
   return {
     ...state,
+    history: paymentHistory(batch),
     legacy,
     outstanding,
     missing,
@@ -172,7 +174,7 @@ export async function gameRequest(
       trace.add("interrupted", {
         gameId: game._id,
         active,
-        receipts: prior.receipts,
+        receipts: prior.receipts.map(({ to, amount }) => ({ to, amount })),
         updatedAt: prior.updatedAt,
       });
       await trace.fail(new Failure(502, error), traceId);
@@ -193,14 +195,21 @@ export async function gameRequest(
     throw new Failure(409, changed);
   const plan = planGame(game, rows);
   const one = plan.expenses.find((e) => e.to === body.to);
-  const resolved = new Set(batch.resolved);
+  const resolved = new Set([
+    ...(batch.resolved ?? []),
+    ...batch.receipts.map((r) => r.to),
+  ]);
+  const history = paymentHistory(batch);
   if (body.action === "resolve" || body.action === "reopen") {
     if (!one) throw new Failure(422, "Unknown payout.");
+    const last = batch.receipts.findLast((r) => r.to === one.to);
+    if ((body.action === "resolve") === resolved.has(one.to))
+      throw new Failure(409, changed);
+    if (last && body.receiptId !== last.id)
+      throw new Failure(409, "Confirm removal of the latest receipt.");
     if (body.action === "resolve") resolved.add(one.to);
     else resolved.delete(one.to);
-    const remaining = plan.expenses.some(
-      (e) => !resolved.has(e.to) && !batch.receipts.some((r) => r.to === e.to),
-    );
+    const remaining = plan.expenses.some((e) => !resolved.has(e.to));
     if (
       !(await updateBatch(
         game,
@@ -209,6 +218,16 @@ export async function gameRequest(
           status:
             state.status === "review" ? "review" : remaining ? "ready" : "sent",
           resolved: [...resolved],
+          receipts: batch.receipts.filter((r) => r.to !== one.to),
+          history: [
+            ...history,
+            {
+              action: body.action === "resolve" ? "resolved" : "reopened",
+              to: one.to,
+              amount: one.amount,
+              at: Date.now(),
+            },
+          ],
           settlement: batch.settlement ?? plan.settlement,
         },
         true,
@@ -220,22 +239,10 @@ export async function gameRequest(
 
   if (state.status === "review")
     throw new Failure(409, "Check the unconfirmed request in GG.");
-  let queue: string[];
-  if (body.action === "send" && body.to === undefined)
-    queue = state.outstanding;
-  else if (one && !resolved.has(one.to)) {
-    const last = batch.receipts.findLast((r) => r.to === one.to);
-    if (
-      last
-        ? body.action !== "resend" || body.receiptId !== last.id
-        : body.action !== "send"
-    )
-      throw new Failure(
-        409,
-        "Confirm the latest receipt before requesting again.",
-      );
-    queue = [one.to];
-  } else throw new Failure(422, "Choose an unresolved payout.");
+  if (body.action !== "send") throw new Failure(422, "Unknown payout action.");
+  const queue = state.outstanding.filter(
+    (to) => body.to === undefined || body.to === to,
+  );
   if (!queue.length) throw new Failure(409, "No outstanding payouts.");
   if (state.missing.some((row) => queue.includes(row.to)))
     throw new Failure(422, "Map the missing players first.");
@@ -245,7 +252,7 @@ export async function gameRequest(
     gameNumber: game.number,
     revision,
     action: body.action,
-    prior: batch.receipts,
+    prior: batch.receipts.map(({ to, amount }) => ({ to, amount })),
     selected: selected.map(({ to, amount, payer_members }) => ({
       to,
       amount,
@@ -259,6 +266,7 @@ export async function gameRequest(
       {
         status: "sending",
         receipts: batch.receipts,
+        history,
         resolved: [...resolved],
         settlement: plan.settlement,
         active,
@@ -284,7 +292,9 @@ async function deliver(
   const batch = game.beem;
   if (!batch) return;
   const receipts = [...batch.receipts];
-  const { settlement, resolved } = batch;
+  const { settlement } = batch;
+  const resolved = new Set(batch.resolved);
+  const history = [...paymentHistory(batch)];
   const queue = initial.queue;
   let active = initial;
   let confirmed = false;
@@ -296,7 +306,14 @@ async function deliver(
     if (phase === "posting") await verifyCurrent();
     active = { to: active.to, queue, phase, ...(until ? { until } : {}) };
     await persist(
-      { ...batch, receipts: [...receipts], active, updatedAt: Date.now() },
+      {
+        ...batch,
+        receipts: [...receipts],
+        history: [...history],
+        resolved: [...resolved],
+        active,
+        updatedAt: Date.now(),
+      },
       true,
     );
   };
@@ -322,32 +339,28 @@ async function deliver(
       );
       if (backupStatus() === "failing")
         throw new Failure(503, "Waiting for cloud backup. Retry when healthy.");
-      if (index === 0) {
-        const live = planGame(game, reconcile(rows, await beem.members(trace)));
-        const actual = queue.map((name) =>
-          live.expenses.find((e) => e.to === name),
-        );
-        if (JSON.stringify(actual) !== JSON.stringify(selected))
-          throw new Failure(
-            422,
-            "GG membership changed. Refresh the directory.",
-          );
-      }
       const message = `Poker bot #${game.number} ${game.title} (${formatDate(game.createdAt)}) - ${formatTime(new Date())} Sydney`;
       const receipt = await beem.split({ ...expense, message }, trace);
       confirmed = true;
-      trace.add("receipt", { to, ...receipt });
+      trace.add("receipt", { to, amount: receipt.amount });
       receipts.push({ to, ...receipt });
+      resolved.add(to);
+      history.push({
+        action: "sent",
+        to,
+        amount: receipt.amount,
+        at: Date.now(),
+      });
       const finished = index === selected.length - 1;
       if (!finished) active = waiting(queue, queue[index + 1]);
       const remaining = planGame(game, rows).expenses.some(
-        (e) =>
-          !resolved?.includes(e.to) && !receipts.some((r) => r.to === e.to),
+        (e) => !resolved.has(e.to),
       );
       await persist({
         status: finished ? (remaining ? "ready" : "sent") : "sending",
         settlement,
-        resolved,
+        resolved: [...resolved],
+        history: [...history],
         receipts: [...receipts],
         updatedAt: Date.now(),
         ...(!finished ? { active, traceId: trace.id } : {}),
@@ -358,14 +371,14 @@ async function deliver(
     const failure = await trace.fail(error);
     const safe =
       !confirmed &&
-      [422, 429, 503].includes(failure.status) &&
+      [400, 422, 429, 503].includes(failure.status) &&
       error instanceof Failure;
     try {
       await persist({
         status: safe ? "ready" : "review",
-        settlement:
-          receipts.length || resolved?.length ? settlement : undefined,
-        resolved,
+        settlement: receipts.length || resolved.size ? settlement : undefined,
+        resolved: [...resolved],
+        history,
         receipts,
         failedTo: active.to,
         traceId: trace.id,
