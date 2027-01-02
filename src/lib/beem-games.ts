@@ -33,33 +33,48 @@ export async function manageMembers(
   if (body.action === "saved") return current;
   const people = await beem.members(trace);
   const rows = reconcile(current.rows, people);
-  if (body.action !== "refresh") {
-    const handle =
-      typeof body.handle === "string"
-        ? body.handle.trim().replace(/^@/, "").toLowerCase()
+  const byHandle = new Map(rows.map((row) => [row.handle.toLowerCase(), row]));
+  function lookup(handle: unknown) {
+    const key =
+      typeof handle === "string"
+        ? handle.trim().replace(/^@/, "").toLowerCase()
         : "";
-    const member = rows.find((row) => row.handle.toLowerCase() === handle);
+    const member = byHandle.get(key);
     if (!member) throw new Failure(404, "not part of the GG group");
-    if (body.action !== "map")
-      return {
-        handle: member.handle,
-        user_id: member.user_id,
-        member_id: member.member_id,
-      };
-    if (body.revision !== current.revision || body.user_id !== member.user_id)
-      throw new Failure(409, changed);
-    const name = body.name;
-    if (typeof name !== "string" || (name && !current.names.includes(name)))
-      throw new Failure(422, "Choose a website player.");
-    if (
-      name &&
-      rows.some((row) => row !== member && nameKey(row.name) === nameKey(name))
-    )
-      throw new Failure(
-        409,
-        "That player is already mapped. Clear the previous mapping first.",
-      );
-    member.name = name;
+    return member;
+  }
+  if (body.action === "map") {
+    if (body.revision !== current.revision) throw new Failure(409, changed);
+    const edits = body.changes === undefined ? [body] : body.changes;
+    if (!Array.isArray(edits) || !edits.length || edits.length > rows.length)
+      throw new Failure(422, "Invalid mapping changes.");
+    const seen = new Set<string>();
+    const names = new Map(current.names.map((name) => [nameKey(name), name]));
+    for (const edit of edits) {
+      const member = lookup(edit?.handle);
+      if (edit.user_id !== member.user_id || seen.has(member.user_id))
+        throw new Failure(409, changed);
+      seen.add(member.user_id);
+      const name = typeof edit.name === "string" ? edit.name.trim() : undefined;
+      const player = name ? names.get(nameKey(name)) : name;
+      if (player === undefined)
+        throw new Failure(
+          422,
+          `Choose a website player for @${member.handle}.`,
+        );
+      member.name = player;
+    }
+    // Check the final assignments so two players can swap in a single save.
+    const assigned = new Set<string>();
+    for (const { name } of rows) {
+      if (!name) continue;
+      if (assigned.has(nameKey(name)))
+        throw new Failure(409, `${name} is mapped to more than one GG member.`);
+      assigned.add(nameKey(name));
+    }
+  } else if (body.action !== "refresh") {
+    const { handle, user_id, member_id } = lookup(body.handle);
+    return { handle, user_id, member_id };
   }
   if (!(await storeDirectory({ revision: current.revision, rows })))
     throw new Failure(409, changed);

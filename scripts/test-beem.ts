@@ -71,6 +71,37 @@ for (const member of members) {
   );
   revision = mapped.revision;
 }
+let lookups = 0;
+beem.members = async () => {
+  lookups++;
+  return members;
+};
+const saveAll = (names: string[]) =>
+  manageMembers({
+    action: "map",
+    revision,
+    changes: names.map((name, i) => ({ ...members[i], name })),
+  });
+const swapped = await saveAll(["bob", "Alice"]);
+assert.equal(lookups, 1);
+assert.ok("rows" in swapped);
+assert.deepEqual(
+  swapped.rows.map((row) => row.name),
+  ["Bob", "Alice", "Carl"],
+);
+await assert.rejects(saveAll(["Alice", "Bob"])); // stale revision
+revision = swapped.revision;
+await assert.rejects(saveAll(["", "Carl"]));
+await assert.rejects(saveAll(["", "unknown"]));
+assert.deepEqual(await manageMembers({ action: "saved" }), swapped);
+const cleared = await saveAll(["", ""]);
+assert.ok("rows" in cleared);
+assert.deepEqual(
+  cleared.rows.map((row) => row.name),
+  ["", "", "Carl"],
+);
+revision = cleared.revision;
+await saveAll(["Alice", "Bob"]);
 const tasks: (() => Promise<void>)[] = [];
 beem.members = async () => assert.fail("Sending must not fetch GG membership");
 const send = async () =>
