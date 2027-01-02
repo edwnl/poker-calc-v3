@@ -41,8 +41,7 @@ function PayoutActions({
   busy: boolean;
 }) {
   const [confirm, setConfirm] = useState(false);
-  const receipts = state.receipts.filter((r) => r.to === to);
-  const last = receipts.at(-1);
+  const last = state.receipts.findLast((r) => r.to === to);
   const resolved = !!last || state.resolved?.includes(to);
   const missing = state.missing.find((m) => m.to === to);
   const active = state.active;
@@ -54,23 +53,21 @@ function PayoutActions({
   return (
     <div className="space-y-2 border-t border-line py-2 text-xs">
       {(state.legacy || resolved) && (
-        <div className="flex items-start gap-1.5 text-win">
+        <div className="flex items-center gap-1.5 font-medium text-win">
           <Check size={14} className="shrink-0" />
-          <div className="min-w-0 space-y-1">
-            <p className="font-medium">
-              {state.legacy
-                ? "Sent · prior game"
-                : last
-                  ? "Resolved - Beem Request Sent"
-                  : "Resolved - Manual"}
-            </p>
-            {receipts.map((r) => (
-              <p key={r.id}>
-                {money(r.amount)} · ID{" "}
-                <span className="select-all break-all">{r.id}</span>
-              </p>
-            ))}
-          </div>
+          <span className="truncate">
+            {state.legacy
+              ? "Sent · prior game"
+              : last
+                ? "Resolved - Beem Request Sent"
+                : "Resolved - Manual"}
+          </span>
+          {last && (
+            <span className="shrink-0" title={last.id}>
+              ({last.id.slice(0, 6)}
+              {last.id.length > 6 && ".."})
+            </span>
+          )}
         </div>
       )}
       {current && active ? (
