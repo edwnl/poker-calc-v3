@@ -36,12 +36,14 @@ export function PayoutDialog({
     event.preventDefault();
     setError("");
     startTransition(async () => {
-      const { title, groupId, day, links } = details;
+      const { title, groupId, day, time, playedAt, links } = details;
       const result = await saveGame({
         id: game?.id,
         title,
         groupId,
         day,
+        time,
+        playedAt,
         links,
         rows,
       });

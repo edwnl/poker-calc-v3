@@ -26,7 +26,7 @@ export function ThemeButton() {
       aria-label="Switch between light and dark mode"
       title="Switch theme"
       onClick={toggle}
-      className="rounded-lg p-2 text-muted hover:text-fg"
+      className="rounded-lg p-3 text-muted hover:bg-soft hover:text-fg sm:p-2"
     >
       <Moon size={16} className="dark:hidden" />
       <Sun size={16} className="hidden dark:block" />

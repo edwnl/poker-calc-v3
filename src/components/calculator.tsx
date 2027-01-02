@@ -3,6 +3,7 @@
 import { Plus, X } from "lucide-react";
 import { type FormEvent, useState, useTransition } from "react";
 import { type GameDetails, importLedger } from "@/app/actions";
+import { formatDate } from "@/lib/game-time";
 import {
   type Game,
   matchPlayer,
@@ -58,6 +59,7 @@ export function Calculator({ game }: { game?: Game }) {
     title: today.date,
     groupId: group?.id ?? groups[0]?.id ?? "",
     day: today.day,
+    time: "",
     links: "",
   });
   const [details, setDetails] = useState<GameDetails>(() =>
@@ -156,7 +158,20 @@ export function Calculator({ game }: { game?: Game }) {
           a.name.localeCompare(b.name),
       );
       setRows([...filled, ...added]);
-      setDetails({ ...details, links: `${details.links} ${link}`.trim() });
+      const start = ledger.start;
+      const useStart =
+        start &&
+        (!details.time ||
+          (details.playedAt && start.playedAt < details.playedAt));
+      setDetails({
+        ...details,
+        ...(useStart ? start : {}),
+        title:
+          useStart && details.title === today.date
+            ? formatDate(new Date(start.playedAt))
+            : details.title,
+        links: `${details.links} ${link}`.trim(),
+      });
       setMessage("");
       const saved = games.find((other) => other.links.includes(link));
       if (saved) {

@@ -26,7 +26,7 @@ export function PlayerFilter({
   }
 
   return (
-    <div className="min-w-0 flex-1 max-[440px]:flex-none">
+    <div className="min-w-0 flex-1">
       <div ref={ref} className="relative">
         <Search
           size={16}

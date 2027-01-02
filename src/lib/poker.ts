@@ -17,6 +17,8 @@ export type Game = {
   title: string;
   date: string; // to show
   day: string; // to edit, as yyyy-mm-dd
+  time: string; // Sydney HH:mm
+  playedAt: string; // Full instant for lossless edits
   links: string[]; // PokerNow
   players: Player[];
 };

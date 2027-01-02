@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { GameDetails } from "@/app/actions";
+import { formatDate } from "@/lib/game-time";
+import { firstHand } from "@/lib/pokernow";
 import { useApp } from "./app";
 
 /** Everything about a game except its players. */
@@ -10,7 +12,8 @@ export function DetailsFields({
   value: GameDetails;
   onChange: (value: GameDetails) => void;
 }) {
-  const { groups } = useApp();
+  const { groups, today } = useApp();
+  const [notice, setNotice] = useState("");
   return (
     <div className="@container">
       <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
@@ -44,24 +47,79 @@ export function DetailsFields({
           <input
             type="date"
             value={value.day}
-            onChange={(event) =>
-              onChange({ ...value, day: event.target.value })
-            }
+            onChange={(event) => {
+              setNotice("");
+              onChange({
+                ...value,
+                day: event.target.value,
+                playedAt: undefined,
+              });
+            }}
             required
             className="field"
           />
         </Field>
-        <Field label="PokerNow link">
+        <Field label="Time (Sydney)">
           <input
-            value={value.links}
-            onChange={(event) =>
-              onChange({ ...value, links: event.target.value })
-            }
-            inputMode="url"
-            placeholder="None"
+            type="time"
+            value={value.time}
+            onChange={(event) => {
+              setNotice("");
+              onChange({
+                ...value,
+                time: event.target.value,
+                playedAt: undefined,
+              });
+            }}
             className="field"
           />
         </Field>
+        <div className="col-span-2">
+          <Field label="PokerNow link">
+            <input
+              value={value.links}
+              onChange={(event) =>
+                onChange({ ...value, links: event.target.value })
+              }
+              inputMode="url"
+              placeholder="None"
+              className="field"
+            />
+          </Field>
+        </div>
+        <div className="col-span-2 self-end text-xs text-muted">
+          <label className="relative inline-block py-1 text-fg underline underline-offset-2 focus-within:ring-2">
+            Import time from Poker Now log (.csv)
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="absolute inset-0 w-full cursor-pointer opacity-0"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                const start = firstHand(await file.text().catch(() => ""));
+                if (!start)
+                  return setNotice(
+                    "Could not find the first hand. Enter the time manually.",
+                  );
+                onChange({
+                  ...value,
+                  ...start,
+                  title:
+                    value.title === today.date
+                      ? formatDate(new Date(start.playedAt))
+                      : value.title,
+                });
+                setNotice("First hand time imported.");
+              }}
+            />
+          </label>
+          <p role="status">
+            {notice ||
+              (!value.time && "Leave time blank to use the time of saving.")}
+          </p>
+        </div>
       </div>
     </div>
   );

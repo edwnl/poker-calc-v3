@@ -156,7 +156,9 @@ assert.deepEqual(posts, ["Alice", "Bob", "Bob"]);
 assert.equal((await status()).status, "sent");
 const saved = await getGame("new");
 assert.ok(saved);
+assert.ok(saved.recordedAt instanceof Date);
 await changeGame(saved, { title: "Changed" }, "Edited");
+assert.deepEqual((await getGame("new"))?.recordedAt, saved.recordedAt);
 await assert.rejects(send());
 await insertGame({ ...game, _id: "uncertain", number: 3 });
 beem.split = async () => {
@@ -294,6 +296,7 @@ for (const [number, hour] of [
   });
 }
 const data = await getData();
+assert.ok(!JSON.stringify(data).includes("recordedAt"));
 const dated = data.games.filter((g) => g.groupId === "dates");
 assert.deepEqual(
   dated.map((g) => [g.id, g.number]),

@@ -5,6 +5,7 @@ import {
   MongoClient,
 } from "mongodb";
 import type { Batch, Directory } from "./beem.ts";
+import { formatClock, formatDate, formatDay } from "./game-time.ts";
 import {
   type Alias,
   type Game,
@@ -13,16 +14,19 @@ import {
   nameKey,
 } from "./poker.ts";
 
+export { formatDate, formatDay };
+
 type GroupDoc = Omit<Group, "id"> & { _id: string; createdAt: Date };
 
 type GameState = Pick<Game, "groupId" | "number" | "title" | "players"> & {
-  createdAt: Date;
+  createdAt: Date; // Played time, including for legacy games.
   links?: string[];
   /** Archived games stay in the database, so nothing is ever lost. */
   deletedAt?: Date;
 };
 
 export type GameDoc = GameState & {
+  recordedAt?: Date; // First save only. Never sent to the browser.
   beem?: Batch;
   _id: string;
   /** What the game looked like before each edit, oldest first. */
@@ -334,15 +338,6 @@ export async function reserveBeemRequest(expense = false) {
       );
 }
 
-const day = new Intl.DateTimeFormat("en-AU", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Australia/Sydney",
-});
-
-export const formatDate = (date: Date) => day.format(date);
-
 const time = new Intl.DateTimeFormat("en-AU", {
   day: "numeric",
   month: "short",
@@ -352,16 +347,6 @@ const time = new Intl.DateTimeFormat("en-AU", {
 });
 
 export const formatTime = (date: Date) => time.format(date);
-
-const isoDay = new Intl.DateTimeFormat("en-CA", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  timeZone: "Australia/Sydney",
-});
-
-/** As yyyy-mm-dd. */
-export const formatDay = (date: Date) => isoDay.format(date);
 
 /**
  * Everything the app shows. It is small, so the browser gets it all at once and
@@ -409,6 +394,8 @@ const toGame = (doc: GameDoc, number: number): Game => ({
   links: doc.links ?? [],
   date: formatDate(doc.createdAt),
   day: formatDay(doc.createdAt),
+  time: formatClock(doc.createdAt),
+  playedAt: doc.createdAt.toISOString(),
 });
 
 export async function getGroup(id: string) {
@@ -455,6 +442,7 @@ export async function renameGroup(id: string, name: string) {
 export async function insertGame(game: GameDoc) {
   await (await getCollections()).games.insertOne({
     ...game,
+    recordedAt: game.recordedAt ?? new Date(),
     beem: { status: "ready", receipts: [] },
   });
 }
@@ -465,7 +453,7 @@ export async function getGame(id: string) {
 
 /** Changes a game and keeps what it was before. */
 export async function changeGame(
-  { _id, versions, beem, ...before }: GameDoc,
+  { _id, versions, beem, recordedAt, ...before }: GameDoc,
   changes: Partial<GameState>,
   note: string,
 ) {

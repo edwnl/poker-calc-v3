@@ -9,7 +9,6 @@ import {
   backup,
   changeGame,
   formatDate,
-  formatDay,
   formatTime,
   getData,
   getGame,
@@ -22,6 +21,7 @@ import {
   renameGroup,
   saveAliases,
 } from "@/lib/db";
+import { formatClock, gameTime } from "@/lib/game-time";
 import {
   describeChanges,
   isAmount,
@@ -38,6 +38,8 @@ export type GameDetails = {
   title: string;
   groupId: string;
   day: string; // yyyy-mm-dd
+  time: string;
+  playedAt?: string;
   links: string; // any text with PokerNow links in it
 };
 
@@ -121,12 +123,14 @@ export async function saveGame(input: GameInput): Promise<Result> {
     return { error: "Buy-ins and cash-outs must match." };
   }
 
-  // Keep the time of day, which orders games, unless the day changes.
-  let createdAt = existing?.createdAt ?? new Date();
-  if (input.day !== formatDay(createdAt)) {
-    createdAt = new Date(`${input.day}T12:00:00+10:00`);
-    if (Number.isNaN(createdAt.getTime())) return { error: "Pick a date." };
-  }
+  const recordedAt = new Date();
+  const createdAt = gameTime(
+    input.day,
+    input.time,
+    input.playedAt ?? existing?.createdAt.toISOString(),
+    recordedAt,
+  );
+  if (!createdAt) return { error: "Pick a valid Sydney date and time." };
 
   const moved = existing?.groupId !== group._id;
   const game = {
@@ -142,7 +146,7 @@ export async function saveGame(input: GameInput): Promise<Result> {
   if (existing) {
     await changeGame(existing, game, "Edited");
   } else {
-    await insertGame({ _id: id, ...game });
+    await insertGame({ _id: id, ...game, recordedAt });
   }
 
   await saveAliases(
@@ -192,7 +196,7 @@ export async function getVersions(id: string) {
   const states = [...versions, current].map((state) => ({
     title: state.title,
     group: groups.find((g) => g.id === state.groupId)?.name ?? "",
-    date: formatDate(state.createdAt),
+    date: `${formatDate(state.createdAt)} ${formatClock(state.createdAt)}`,
     links: state.links ?? [],
     players: state.players,
   }));

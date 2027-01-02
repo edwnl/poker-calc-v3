@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { openPopup } from "@/lib/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   standings,
   sum,
 } from "@/lib/poker";
+import { useMenu } from "@/lib/use-menu";
 import { Amount } from "./amount";
 import { useApp } from "./app";
 import { PageHeader } from "./page-header";
@@ -47,6 +48,7 @@ export function Games() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [showArchive, setShowArchive] = useState(false);
+  const { ref, open, setOpen } = useMenu();
   const archived = archive.filter((g) => !group || g.groupId === group.id);
   const archiveOpen = admin && showArchive;
   const names = standings([...scopeGames, ...archived])
@@ -68,6 +70,20 @@ export function Games() {
     )
     .reverse();
   const filtered = Boolean(search || player || period);
+  const activeFilters = [player, period, archiveOpen].filter(Boolean).length;
+  const archiveButton = admin && (
+    <button
+      type="button"
+      aria-pressed={archiveOpen}
+      onClick={() => {
+        setShowArchive(!showArchive);
+        setOpen(false);
+      }}
+      className="btn shrink-0 aria-pressed:bg-soft"
+    >
+      {archiveOpen ? "Back to games" : `Archive (${archived.length})`}
+    </button>
+  );
 
   function clear() {
     setSearch("");
@@ -85,20 +101,11 @@ export function Games() {
           group ? `within group “${group.name}”` : "across every group"
         }`}
       >
-        {admin && (
-          <button
-            type="button"
-            aria-pressed={archiveOpen}
-            onClick={() => setShowArchive(!showArchive)}
-            className="btn shrink-0 aria-pressed:bg-soft"
-          >
-            Archive ({archived.length})
-          </button>
-        )}
+        {admin && <div className="hidden sm:block">{archiveButton}</div>}
       </PageHeader>
 
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-        <label className="relative col-span-2 block sm:w-56">
+      <div className="mb-3 flex gap-2 sm:flex-wrap">
+        <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
           <Search
             size={16}
             className="pointer-events-none absolute inset-y-0 left-3 my-auto text-muted"
@@ -112,61 +119,92 @@ export function Games() {
             className="field pl-9"
           />
         </label>
-        <select
-          aria-label="Player"
-          value={player}
-          onChange={(event) => setPlayer(event.target.value)}
-          className="field sm:w-40"
-        >
-          <option value="">All players</option>
-          {names.map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-        <select
-          aria-label="Date"
-          value={period}
-          onChange={(event) => setPeriod(event.target.value)}
-          className="field sm:w-36"
-        >
-          {PERIODS.map(({ value, label }) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-        {custom && (
-          <>
-            <input
-              type="date"
-              aria-label="From"
-              value={from}
-              max={to || undefined}
-              onChange={(event) => setFrom(event.target.value)}
-              className="field animate-fade sm:w-36"
-            />
-            <input
-              type="date"
-              aria-label="To"
-              value={to}
-              min={from || undefined}
-              onChange={(event) => setTo(event.target.value)}
-              className="field animate-fade sm:w-36"
-            />
-          </>
-        )}
-        {filtered && (
-          <p className="col-span-2 flex items-center gap-3 px-1 text-sm text-muted">
-            {count(found.length, "game")}
+        <div ref={ref} className="relative shrink-0 sm:contents">
+          <button
+            type="button"
+            className="btn gap-1 px-3 sm:hidden"
+            aria-label="Game filters"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            <SlidersHorizontal size={16} />
+            {activeFilters > 0 && (
+              <span className="text-xs">{activeFilters}</span>
+            )}
+          </button>
+          <div
+            className={`${open ? "flex" : "hidden"} absolute top-full right-0 z-20 mt-1 w-64 flex-col gap-2 rounded-xl border border-line bg-bg p-3 shadow-xl sm:contents`}
+          >
+            <span className="text-xs text-muted sm:hidden">
+              Player and date
+            </span>
+            <select
+              aria-label="Player"
+              value={player}
+              onChange={(event) => setPlayer(event.target.value)}
+              className="field sm:w-40"
+            >
+              <option value="">All players</option>
+              {names.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Date"
+              value={period}
+              onChange={(event) => setPeriod(event.target.value)}
+              className="field sm:w-36"
+            >
+              {PERIODS.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            {custom && (
+              <>
+                <span className="text-xs text-muted sm:hidden">From</span>
+                <input
+                  type="date"
+                  aria-label="From"
+                  value={from}
+                  max={to || undefined}
+                  onChange={(event) => setFrom(event.target.value)}
+                  className="field animate-fade sm:w-36"
+                />
+                <span className="text-xs text-muted sm:hidden">To</span>
+                <input
+                  type="date"
+                  aria-label="To"
+                  value={to}
+                  min={from || undefined}
+                  onChange={(event) => setTo(event.target.value)}
+                  className="field animate-fade sm:w-36"
+                />
+              </>
+            )}
+            {admin && <div className="sm:hidden">{archiveButton}</div>}
+            {filtered && (
+              <p className="col-span-2 flex items-center gap-3 px-1 text-sm text-muted">
+                {count(found.length, "game")}
+                <button
+                  type="button"
+                  onClick={clear}
+                  className="font-medium text-fg underline underline-offset-2"
+                >
+                  Clear
+                </button>
+              </p>
+            )}
             <button
               type="button"
-              onClick={clear}
-              className="font-medium text-fg underline underline-offset-2"
+              className="btn btn-primary sm:hidden"
+              onClick={() => setOpen(false)}
             >
-              Clear
+              Done
             </button>
-          </p>
-        )}
+          </div>
+        </div>
       </div>
 
       {found.length ? (
@@ -238,6 +276,7 @@ function GameTable({ games, filterKey }: { games: Game[]; filterKey: string }) {
                 </td>
                 <td className="pl-3 text-right text-xs whitespace-nowrap text-muted sm:pl-6 sm:text-sm">
                   {game.date}
+                  <span className="block text-xs">{game.time}</span>
                 </td>
                 <td className="pl-3 text-right whitespace-nowrap sm:pl-6">
                   {money(sum(game.players.map((p) => p.buyIn)))}

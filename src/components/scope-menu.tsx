@@ -9,7 +9,7 @@ import { LIFETIME, useApp } from "./app";
 
 const describe = (games: Game[]) =>
   games.length
-    ? `${count(games.length, "game")} · ${count(standings(games).length, "player")} · Updated ${games.at(-1)?.date}`
+    ? `${count(games.length, "game")} · ${count(standings(games).length, "player")} · Last played ${games.at(-1)?.date}`
     : "No games yet";
 
 /** Switches between groups and the lifetime view. */

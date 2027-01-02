@@ -1,3 +1,4 @@
+import { playedFields } from "./game-time.ts";
 import { type Account, sum } from "./poker.ts";
 
 const LINK = /pokernow\.(?:com|club)\/games\/([\w-]{1,100})/gi;
@@ -57,9 +58,40 @@ export async function fetchLedger(text: string) {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`PokerNow returned ${response.status}`);
-    return { link, accounts: parseLedger(await response.json()) };
+    const data = await response.json();
+    const start = pokerStart(
+      data.startedAt ?? data.started_at ?? data.gameStartedAt,
+    );
+    return { link, accounts: parseLedger(data), start };
   } catch (error) {
     console.error("PokerNow import failed:", error);
     return { error: "Couldn't read that game from PokerNow." };
+  }
+}
+
+export function pokerStart(value: unknown) {
+  if (typeof value !== "string" && typeof value !== "number") return;
+  if (
+    typeof value === "string" &&
+    !/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)$/i.test(
+      value,
+    )
+  )
+    return;
+  const date = new Date(
+    typeof value === "number" && value < 1e12 ? value * 1000 : value,
+  );
+  if (date.getUTCFullYear() >= 2017 && date.getTime() <= Date.now())
+    return playedFields(date);
+}
+
+/** Poker Now logs are newest first. Only hand #1 establishes the start. */
+export function firstHand(csv: string) {
+  for (const line of csv.split(/\r?\n/)) {
+    if (!/^"?-- starting hand #1\b/i.test(line)) continue;
+    const row = line.match(/^(?:"(?:[^"]|"")*"|[^,]*),"?([^",]+)"?,/);
+    if (!row) continue;
+    const stamp = row[1].trim().replace(" ", "T");
+    return pokerStart(/(Z|[+-]\d\d:?\d\d)$/i.test(stamp) ? stamp : `${stamp}Z`);
   }
 }

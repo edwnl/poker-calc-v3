@@ -1,5 +1,6 @@
 "use client";
 
+import { Menu, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { navigate } from "@/lib/navigation";
@@ -10,6 +11,7 @@ import {
   standings,
 } from "@/lib/poker";
 import { remember } from "@/lib/remember";
+import { useMenu } from "@/lib/use-menu";
 import { AdminDialog } from "./admin";
 import { Calculator } from "./calculator";
 import { FlowPage } from "./flow";
@@ -69,6 +71,7 @@ export function App({ remembered, ...props }: Props) {
   const route = ROUTE.exec(usePathname());
   const [home, setHome] = useState(remembered);
   const [showAdmin, setShowAdmin] = useState(false);
+  const { open, setOpen, ref } = useMenu();
 
   // Home opens the last group picked, or else the one that played last.
   const known = (id?: string) =>
@@ -125,37 +128,60 @@ export function App({ remembered, ...props }: Props) {
       }}
     >
       <title>{`${title} · Poker`}</title>
-      <header className="sticky top-0 z-10 bg-bg">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 px-6 sm:h-14 sm:flex-nowrap">
+      <header className="sticky top-0 z-30 bg-bg pt-2">
+        <div className="mx-auto flex max-w-4xl items-center gap-x-6 px-6 sm:h-14">
           <ScopeMenu onPick={pickScope} />
-          <nav className="order-last flex w-full justify-between gap-1 pb-2 text-xs min-[375px]:text-sm sm:order-none sm:w-auto sm:pb-0">
-            {TABS.map(({ label, path }) => {
-              const active = found && path === (tab && `/${tab}`);
-              return (
-                <Link
-                  key={label}
-                  href={base + path}
-                  aria-current={active ? "page" : undefined}
-                  className={`rounded-lg px-1 py-2 min-[390px]:px-2 sm:px-3 sm:py-1.5 ${
-                    active ? "bg-soft font-medium" : "text-muted hover:text-fg"
-                  }`}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="ml-auto flex items-center gap-1">
-            <ThemeButton />
+          <div ref={ref} className="relative ml-auto shrink-0 sm:flex-1">
             <button
               type="button"
-              onClick={() => setShowAdmin(true)}
-              className={`rounded-lg px-2 py-1.5 text-sm hover:text-fg ${
-                props.admin ? "font-medium" : "text-muted"
-              }`}
+              aria-label="Navigation menu"
+              aria-expanded={open}
+              aria-controls="site-menu"
+              onClick={() => setOpen(!open)}
+              className="-mr-2 grid size-11 place-items-center rounded-lg hover:bg-soft sm:hidden"
             >
-              Admin
+              {open ? <X size={22} /> : <Menu size={22} />}
             </button>
+            <div
+              id="site-menu"
+              className={`${open ? "flex" : "hidden"} flex-col text-sm max-sm:absolute max-sm:top-full max-sm:right-0 max-sm:mt-1 max-sm:w-56 max-sm:animate-pop max-sm:rounded-xl max-sm:border max-sm:border-line max-sm:bg-bg max-sm:p-2 max-sm:shadow-xl sm:flex sm:flex-row sm:items-center`}
+            >
+              <nav className="flex flex-col gap-1 sm:flex-row">
+                {TABS.map(({ label, path }) => {
+                  const active = found && path === (tab && `/${tab}`);
+                  return (
+                    <Link
+                      key={label}
+                      href={base + path}
+                      onClick={() => setOpen(false)}
+                      aria-current={active ? "page" : undefined}
+                      className={`rounded-lg px-3 py-3 sm:py-1.5 ${
+                        active
+                          ? "bg-soft font-medium"
+                          : "text-muted hover:text-fg"
+                      }`}
+                    >
+                      {label}
+                    </Link>
+                  );
+                })}
+              </nav>
+              <div className="flex flex-row-reverse items-center justify-between gap-1 max-sm:mt-2 max-sm:border-t max-sm:border-line max-sm:pt-2 sm:ml-auto sm:flex-row">
+                <ThemeButton />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setShowAdmin(true);
+                  }}
+                  className={`rounded-lg px-3 py-3 text-left hover:text-fg max-sm:flex-1 sm:px-2 sm:py-1.5 ${
+                    props.admin ? "font-medium" : "text-muted"
+                  }`}
+                >
+                  Admin
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </header>

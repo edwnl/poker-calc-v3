@@ -22,7 +22,7 @@ export function GameDialog({ game }: { game: Game }) {
   return (
     <Dialog
       title={game.title}
-      subtitle={`#${game.number} · ${group?.name} · ${game.date}${archived ? " · Archived" : ""}`}
+      subtitle={`#${game.number} · ${group?.name} · ${game.date} ${game.time}${archived ? " · Archived" : ""}`}
       action={
         <ShareButton
           title={`#${game.number} ${game.title}`}

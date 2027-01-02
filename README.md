@@ -50,6 +50,12 @@ Leave `CLOUD_MONGODB_URI` blank for development, so test games never reach the r
 
 Don't edit the cloud copy by hand. The next copy overwrites it.
 
+## Game times
+
+Game dates, times, filters and numbering use Sydney time. When importing a Poker Now link, the calculator uses a start timestamp if the ledger includes one. Otherwise, enter a time or choose **Import time from Poker Now log (.csv)** in the game details. The browser reads the start of hand #1 locally and treats timestamps without an offset as UTC. The log stays on your device.
+
+Leaving the time blank uses the current Sydney clock time on the selected date. The database keeps the played instant in the existing `createdAt` field and records the first save separately in `recordedAt` for new games. Edits preserve that private timestamp.
+
 ## Beem GG expenses
 
 Open **Admin > Manage GG members** and click **Refresh GG**. Search by handle, type or select website players, then click **Save all**. Clearing a name unlinks it. Changes stay pending across searches. The server validates the handle against live GG membership and keeps one mapping per player. Only Beem supplies handles and IDs. Mappings follow the Beem user ID across handle changes.
