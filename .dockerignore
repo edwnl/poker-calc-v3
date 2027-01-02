@@ -4,3 +4,5 @@
 .env*
 node_modules
 data
+web_app_spec.md
+*.conf

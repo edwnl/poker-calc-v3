@@ -9,8 +9,22 @@ services:
       MONGODB_URI: mongodb://mongo:27017
       CLOUD_MONGODB_URI: ${CLOUD_MONGODB_URI:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      BEEM_REFRESH_TOKEN: ${BEEM_REFRESH_TOKEN:-}
+      BEEM_IN_COMPOSE: "1"
+      BEEM_REQUEST_LIMIT: ${BEEM_REQUEST_LIMIT:-10}
+      BEEM_WINDOW_SECONDS: ${BEEM_WINDOW_SECONDS:-60}
     expose:
       - "3000"
+
+  beem-tunnel:
+    build: ./beem-tunnel
+    restart: on-failure
+    environment:
+      BEEM_WG_PRIVATE_KEY: ${BEEM_WG_PRIVATE_KEY:-}
+      BEEM_WG_PUBLIC_KEY: ${BEEM_WG_PUBLIC_KEY:-}
+      BEEM_WG_ADDRESS: ${BEEM_WG_ADDRESS:-}
+      BEEM_WG_DNS: ${BEEM_WG_DNS:-}
+      BEEM_WG_ENDPOINT: ${BEEM_WG_ENDPOINT:-}
 
   # Only reachable from the app, so it has no published port.
   mongo:

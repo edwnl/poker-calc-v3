@@ -17,6 +17,7 @@ test("only confirmed cloud access postpones the daily keepalive", async (t) => {
     },
   );
   t.mock.method(Collection.prototype, "createIndex", async () => {});
+  t.mock.method(Collection.prototype, "updateMany", async () => ({}));
   t.mock.method(Collection.prototype, "findOne", async () => null);
   let docs: { _id: string }[] = [];
   t.mock.method(Collection.prototype, "find", () => ({
