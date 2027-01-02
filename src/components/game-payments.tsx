@@ -53,19 +53,24 @@ function PayoutActions({
   const locked = state.status === "review" || state.legacy;
   return (
     <div className="space-y-2 border-t border-line py-2 text-xs">
-      {(state.legacy || receipts.length > 0) && (
-        <div className="space-y-1 text-win">
-          {state.legacy
-            ? "Sent · prior game"
-            : receipts.map((r) => (
-                <div className="flex items-start gap-1.5" key={r.id}>
-                  <Check size={14} className="shrink-0" />
-                  <span>
-                    Sent {money(r.amount)} · ID{" "}
-                    <span className="select-all break-all">{r.id}</span>
-                  </span>
-                </div>
-              ))}
+      {(state.legacy || resolved) && (
+        <div className="flex items-start gap-1.5 text-win">
+          <Check size={14} className="shrink-0" />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium">
+              {state.legacy
+                ? "Sent · prior game"
+                : last
+                  ? "Resolved - Beem Request Sent"
+                  : "Resolved - Manual"}
+            </p>
+            {receipts.map((r) => (
+              <p key={r.id}>
+                {money(r.amount)} · ID{" "}
+                <span className="select-all break-all">{r.id}</span>
+              </p>
+            ))}
+          </div>
         </div>
       )}
       {current && active ? (
@@ -80,13 +85,12 @@ function PayoutActions({
       ) : queued ? (
         <p className="text-muted">Queued</p>
       ) : null}
-      {resolved && !last && <p className="font-medium text-win">Resolved</p>}
       {!locked && !resolved && missing && (
         <p className="text-warn">
           Map {missing.names.join(", ")} in Admin to request this payout.
         </p>
       )}
-      {state.failedTo === to && <ErrorNotice state={state} />}
+      {!resolved && state.failedTo === to && <ErrorNotice state={state} />}
       {!state.legacy && (
         <fieldset
           disabled={busy || !!active}

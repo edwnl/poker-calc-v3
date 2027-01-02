@@ -122,6 +122,12 @@ function progressFor(
     .filter((e) => e.missing.length)
     .map((e) => ({ to: e.to, names: e.missing }));
   const edited = previous && previous !== settlement;
+  // Older games may still have a payout error after manual resolution.
+  if (state.failedTo && !outstanding.includes(state.failedTo)) {
+    delete state.error;
+    delete state.failedTo;
+    delete state.traceId;
+  }
   if (edited && batch.status !== "sending") {
     state.status = "review";
     state.error = "Settlement changed. Check prior requests in GG.";
@@ -221,11 +227,17 @@ export async function gameRequest(
     if (body.action === "resolve") resolved.add(one.to);
     else resolved.delete(one.to);
     const remaining = plan.expenses.some((e) => !resolved.has(e.to));
+    const next = { ...batch };
+    if (batch.failedTo === one.to) {
+      delete next.failedTo;
+      delete next.error;
+      delete next.traceId;
+    }
     if (
       !(await updateBatch(
         game,
         {
-          ...batch,
+          ...next,
           status:
             state.status === "review" ? "review" : remaining ? "ready" : "sent",
           resolved: [...resolved],

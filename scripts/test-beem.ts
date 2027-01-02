@@ -102,6 +102,20 @@ const failure = await db
   .findOne({ _id: failed.traceId });
 assert.ok(failure?.events.some((e) => e.event === "receipt"));
 assert.equal(failure?.events.at(-1)?.event, "error");
+const manual = await gameRequest(
+  { ...failed, action: "resolve", gameId: "new", to: "Bob" },
+  () => assert.fail(),
+);
+assert.equal(manual.error, undefined);
+assert.equal(manual.failedTo, undefined);
+assert.equal(manual.traceId, undefined);
+assert.deepEqual(manual.outstanding, []);
+assert.equal((await status()).error, undefined);
+await gameRequest(
+  { ...manual, action: "reopen", gameId: "new", to: "Bob" },
+  () => assert.fail(),
+);
+assert.equal((await status()).error, undefined);
 await send();
 await tasks[1]();
 assert.deepEqual(posts, ["Alice", "Bob", "Bob"]);
@@ -168,7 +182,7 @@ assert.ok(!("history" in (await status("one"))));
 const history = await gamePaymentHistory(saved);
 assert.deepEqual(
   history.map((e) => e.action),
-  ["sent", "failed", "sent"],
+  ["sent", "reopened", "resolved", "failed", "sent"],
 );
 const rejection = history.find((e) => e.action === "failed");
 assert.equal(rejection?.traceId, failed.traceId);
