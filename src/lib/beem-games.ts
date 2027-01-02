@@ -6,6 +6,7 @@ import { BeemTrace } from "./beem-trace.ts";
 import {
   backupStatus,
   directory,
+  displayNumber,
   formatDate,
   formatTime,
   type GameDoc,
@@ -330,9 +331,10 @@ export async function gameRequest(
   if (state.missing.some((row) => queue.includes(row.to)))
     throw new Failure(422, "Map the missing players first.");
   const selected = plan.expenses.filter((e) => queue.includes(e.to));
+  const gameNumber = await displayNumber(game);
   trace.add("claim", {
     gameId: game._id,
-    gameNumber: game.number,
+    gameNumber,
     revision,
     action: body.action,
     prior: batch.receipts.map(({ to, amount }) => ({ to, amount })),
@@ -363,6 +365,7 @@ export async function gameRequest(
   schedule(() =>
     deliver(
       game,
+      gameNumber,
       rows,
       revision,
       selected,
@@ -376,6 +379,7 @@ export async function gameRequest(
 
 async function deliver(
   game: GameDoc,
+  gameNumber: number,
   rows: Directory["rows"],
   revisionForRun: number,
   selected: ReturnType<typeof planGame>["expenses"],
@@ -453,7 +457,7 @@ async function deliver(
       await verifyCurrent();
       if (backupStatus() === "failing")
         throw new Failure(503, "Waiting for cloud backup. Retry when healthy.");
-      const message = `Poker bot #${game.number} ${game.title} (${formatDate(game.createdAt)}) - ${formatTime(new Date())} Sydney`;
+      const message = `Poker bot #${gameNumber} ${game.title} (${formatDate(game.createdAt)}) - ${formatTime(new Date())} Sydney`;
       const receipt = await beem.split({ ...expense, message }, trace);
       confirmed = true;
       trace.add("receipt", { to, amount: receipt.amount });

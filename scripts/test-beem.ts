@@ -6,10 +6,13 @@ import { beem, Failure } from "../src/lib/beem-server.ts";
 import { gamePaymentHistory } from "../src/lib/beem-trace.ts";
 import {
   changeGame,
+  displayNumber,
+  getData,
   getGame,
   insertGame,
   reserveBeemRequest,
 } from "../src/lib/db.ts";
+import { standings } from "../src/lib/poker.ts";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27994";
 process.env.CLOUD_MONGODB_URI = "";
@@ -243,6 +246,46 @@ const slots = await Promise.all(
   Array.from({ length: 10 }, () => reserveBeemRequest()),
 );
 assert.equal(slots.filter((n) => !n).length, 2);
+// A late entry belongs at its played time, including in individual histories.
+for (const [number, hour] of [
+  [1, 10],
+  [2, 11],
+  [3, 8],
+  [4, 10],
+]) {
+  await insertGame({
+    ...game,
+    groupId: "dates",
+    _id: `date-${number}`,
+    number,
+    createdAt: new Date(Date.UTC(2027, 0, 1, hour)),
+    ...(number === 4 ? { deletedAt: new Date() } : {}),
+  });
+}
+const data = await getData();
+const dated = data.games.filter((g) => g.groupId === "dates");
+assert.deepEqual(
+  dated.map((g) => [g.id, g.number]),
+  [
+    ["date-3", 1],
+    ["date-1", 2],
+    ["date-2", 4],
+  ],
+);
+assert.equal(data.archive.find((g) => g.id === "date-4")?.number, 3);
+assert.deepEqual(
+  standings(dated)[0].history.map((p) => [p.game.number, p.total]),
+  [
+    [1, 50],
+    [2, 100],
+    [4, 150],
+  ],
+);
+for (const row of dated) {
+  const doc = await getGame(row.id);
+  assert.ok(doc);
+  assert.equal(await displayNumber(doc), row.number);
+}
 console.log(
   "GG migration, mappings, concurrent sends, recovery and shared throttling passed",
 );
