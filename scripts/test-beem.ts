@@ -6,10 +6,13 @@ import { beem, Failure } from "../src/lib/beem-server.ts";
 import { gamePaymentHistory } from "../src/lib/beem-trace.ts";
 import {
   changeGame,
+  displayNumber,
+  getData,
   getGame,
   insertGame,
   reserveBeemRequest,
 } from "../src/lib/db.ts";
+import { standings } from "../src/lib/poker.ts";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27994";
 process.env.CLOUD_MONGODB_URI = "";
@@ -68,6 +71,37 @@ for (const member of members) {
   );
   revision = mapped.revision;
 }
+let lookups = 0;
+beem.members = async () => {
+  lookups++;
+  return members;
+};
+const saveAll = (names: string[]) =>
+  manageMembers({
+    action: "map",
+    revision,
+    changes: names.map((name, i) => ({ ...members[i], name })),
+  });
+const swapped = await saveAll(["bob", "Alice"]);
+assert.equal(lookups, 1);
+assert.ok("rows" in swapped);
+assert.deepEqual(
+  swapped.rows.map((row) => row.name),
+  ["Bob", "Alice", "Carl"],
+);
+await assert.rejects(saveAll(["Alice", "Bob"])); // stale revision
+revision = swapped.revision;
+await assert.rejects(saveAll(["", "Carl"]));
+await assert.rejects(saveAll(["", "unknown"]));
+assert.deepEqual(await manageMembers({ action: "saved" }), swapped);
+const cleared = await saveAll(["", ""]);
+assert.ok("rows" in cleared);
+assert.deepEqual(
+  cleared.rows.map((row) => row.name),
+  ["", "", "Carl"],
+);
+revision = cleared.revision;
+await saveAll(["Alice", "Bob"]);
 const tasks: (() => Promise<void>)[] = [];
 beem.members = async () => assert.fail("Sending must not fetch GG membership");
 const send = async () =>
@@ -243,6 +277,46 @@ const slots = await Promise.all(
   Array.from({ length: 10 }, () => reserveBeemRequest()),
 );
 assert.equal(slots.filter((n) => !n).length, 2);
+// A late entry belongs at its played time, including in individual histories.
+for (const [number, hour] of [
+  [1, 10],
+  [2, 11],
+  [3, 8],
+  [4, 10],
+]) {
+  await insertGame({
+    ...game,
+    groupId: "dates",
+    _id: `date-${number}`,
+    number,
+    createdAt: new Date(Date.UTC(2027, 0, 1, hour)),
+    ...(number === 4 ? { deletedAt: new Date() } : {}),
+  });
+}
+const data = await getData();
+const dated = data.games.filter((g) => g.groupId === "dates");
+assert.deepEqual(
+  dated.map((g) => [g.id, g.number]),
+  [
+    ["date-3", 1],
+    ["date-1", 2],
+    ["date-2", 4],
+  ],
+);
+assert.equal(data.archive.find((g) => g.id === "date-4")?.number, 3);
+assert.deepEqual(
+  standings(dated)[0].history.map((p) => [p.game.number, p.total]),
+  [
+    [1, 50],
+    [2, 100],
+    [4, 150],
+  ],
+);
+for (const row of dated) {
+  const doc = await getGame(row.id);
+  assert.ok(doc);
+  assert.equal(await displayNumber(doc), row.number);
+}
 console.log(
   "GG migration, mappings, concurrent sends, recovery and shared throttling passed",
 );

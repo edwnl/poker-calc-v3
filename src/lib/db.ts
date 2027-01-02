@@ -376,22 +376,34 @@ export async function getData() {
       .sort({ createdAt: 1, number: 1 })
       .toArray(),
   ]);
-  const gameDocs = allGames.filter((game) => !game.deletedAt);
   const active = new Map(groupDocs.map((g) => [g._id, g.createdAt]));
-  for (const game of gameDocs) active.set(game.groupId, game.createdAt);
+  // Assign display numbers before filtering so archives and player views
+  // share the group's chronology. Stored numbers break exact time ties.
+  const counts = new Map<string, number>();
+  const played: Game[] = [];
+  const archive: Game[] = [];
+  for (const doc of allGames) {
+    const number = (counts.get(doc.groupId) ?? 0) + 1;
+    counts.set(doc.groupId, number);
+    if (doc.deletedAt) archive.push(toGame(doc, number));
+    else {
+      played.push(toGame(doc, number));
+      active.set(doc.groupId, doc.createdAt);
+    }
+  }
   return {
     groups: groupDocs
       .sort((a, b) => Number(active.get(b._id)) - Number(active.get(a._id)))
       .map(({ _id, name, aliases }): Group => ({ id: _id, name, aliases })),
-    games: gameDocs.map(toGame),
-    archive: allGames.filter((game) => game.deletedAt).map(toGame),
+    games: played,
+    archive,
   };
 }
 
-const toGame = (doc: GameDoc): Game => ({
+const toGame = (doc: GameDoc, number: number): Game => ({
   id: doc._id,
   groupId: doc.groupId,
-  number: doc.number,
+  number,
   title: doc.title,
   players: doc.players,
   links: doc.links ?? [],
@@ -410,7 +422,19 @@ export async function getPlayerNames(groupId: string): Promise<string[]> {
   return [...own, ...(await games.distinct("players.name"))];
 }
 
-/** Numbers count up within a group. Archived games keep theirs. */
+/** Same chronological position as getData, for a single outgoing request. */
+export async function displayNumber(game: GameDoc) {
+  const { games } = await getCollections();
+  return games.countDocuments({
+    groupId: game.groupId,
+    $or: [
+      { createdAt: { $lt: game.createdAt } },
+      { createdAt: game.createdAt, number: { $lte: game.number } },
+    ],
+  });
+}
+
+/** Stable internal sequence for the unique index and tied timestamps. */
 export async function getNextNumber(groupId: string) {
   const { games } = await getCollections();
   const last = await games.findOne({ groupId }, { sort: { number: -1 } });
