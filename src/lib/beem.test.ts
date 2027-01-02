@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validExpense } from "./beem.ts";
 import { beemClient, Failure } from "./beem-server.ts";
-import { BeemTrace } from "./beem-trace.ts";
+import { BeemTrace, failedPayment } from "./beem-trace.ts";
 
 const expense = {
   amount: 5,
@@ -37,6 +37,83 @@ test("positive whole cents, distinct participants and nonnegative remainder", ()
 });
 
 const allow = async () => 0;
+test("failure history keeps the upstream code and redacted body, not credentials or stack frames", async () => {
+  const trace = new BeemTrace();
+  trace.add("requested", {
+    gameId: "demo",
+    action: "send",
+    mode: "single",
+    to: "A",
+  });
+  const api = beemClient(
+    "secret-refresh",
+    async (path) =>
+      path.endsWith("token")
+        ? auth
+        : {
+            status: 503,
+            body: {
+              code: "OUTAGE",
+              message: "Try later",
+              nested: {
+                authorization: "Bearer private",
+                refresh_token: "never-share",
+              },
+              context: "secret-refresh",
+            },
+          },
+    allow,
+  );
+  await assert.rejects(api.split(expense, trace), Failure);
+  trace.add("error", {
+    status: 502,
+    errors: ["Unconfirmed"],
+    frames: ["private stack"],
+  });
+  const item = failedPayment({
+    _id: trace.id,
+    createdAt: new Date(),
+    events: trace.events,
+  });
+  assert.equal(item?.httpStatus, 503);
+  assert.equal(item?.status, 502);
+  assert.equal(item?.code, "OUTAGE");
+  assert.equal(item?.traceId, trace.id);
+  assert.match(item?.response ?? "", /Try later/);
+  assert.doesNotMatch(
+    JSON.stringify(item),
+    /never-share|secret-refresh|private/,
+  );
+});
+
+test("plain text errors are bounded and a later network error has no stale response", async () => {
+  const trace = new BeemTrace();
+  trace.add("claim", { gameId: "game" });
+  const api = beemClient(
+    "private",
+    async (path) =>
+      path.endsWith("token")
+        ? auth
+        : { status: 400, body: {}, text: `Bad input ${"a".repeat(9000)}` },
+    allow,
+  );
+  await assert.rejects(api.split(expense, trace), Failure);
+  trace.add("error", { status: 400 });
+  const snapshot = () =>
+    failedPayment({
+      _id: trace.id,
+      createdAt: new Date(),
+      events: trace.events,
+    });
+  assert.match(snapshot()?.response ?? "", /^Bad input a+\n\[truncated\]$/);
+  trace.add("waiting", { to: "B" });
+  trace.add("posting");
+  trace.add("network failure", { endpoint: "posting", code: "ECONNRESET" });
+  trace.add("error", { status: 503 });
+  assert.equal(snapshot()?.code, "ECONNRESET");
+  assert.equal(snapshot()?.response, undefined);
+  assert.equal(snapshot()?.httpStatus, undefined);
+});
 test("reports throttling separately from posting and keeps tokens out of trace events", async () => {
   const trace = new BeemTrace();
   const phases: string[] = [];

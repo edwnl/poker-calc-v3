@@ -60,7 +60,9 @@ Each request waits six seconds, including the first one. Payouts shows the count
 
 The server locks the game before sending and records a receipt per confirmed expense. A known rejection allows retrying the remaining recipients. A lost response, interrupted batch or edited partial settlement stays locked for manual reconciliation in GG. Edits and history restores never reset receipts.
 
-For a failed operation, copy the displayed trace ID and run `db.beemErrors.findOne({ _id: "<trace ID>" })` in the local `poker` MongoDB database. The event list records timing, processing stages, retries, response codes, confirmed receipts and the error. It excludes credentials, request bodies and the member directory. If MongoDB cannot store the trace, the server logs it under the same ID.
+Only signed-in admins can open **History**. Beem history combines sends and local status changes with failures from the local `beemErrors` collection. A failed payout shows its trace ID, HTTP status or connection error, and Beem's reason when available. Expand **Response body** to inspect the failed expense response. Credential fields are redacted and the preview is limited to 8,192 characters. Outgoing request bodies and authentication responses are excluded. Older failures may have no saved response.
+
+For the full diagnostic timeline, run `db.beemErrors.findOne({ _id: "<trace ID>" })` in the local `poker` MongoDB database. The trace includes timing, processing stages, retries, status codes and stack frames. If MongoDB cannot store the trace, the server logs it under the same ID.
 
 For local development, set the six credential and network `BEEM_*` variables in the ignored `.env` and run `docker compose up -d --build beem-tunnel` alongside MongoDB. In Dokploy, set the same variables in the Compose environment and redeploy. Keep the profile and token out of Git.
 

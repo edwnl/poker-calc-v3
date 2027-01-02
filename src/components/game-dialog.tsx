@@ -3,7 +3,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { type ReactNode, useEffect, useState, useTransition } from "react";
 import { archiveGame, getVersions, restoreVersion } from "@/app/actions";
-import type { PaymentEvent } from "@/lib/beem";
+import type { FailedPayment, PaymentEvent } from "@/lib/beem";
 import { closePopup, navigate, openPopup } from "@/lib/navigation";
 import { type Game, mergePlayers, money } from "@/lib/poker";
 import { useApp } from "./app";
@@ -115,19 +115,60 @@ function AdminTools({
           </>
         )}
       </div>
-      {showHistory && <History game={game} payments={payments.history} />}
+      {showHistory && <History key={payments.historyKey} game={game} />}
+    </div>
+  );
+}
+
+function actionLabel(event: PaymentEvent | FailedPayment) {
+  switch (event.action) {
+    case "resolved":
+      return "Marked resolved";
+    case "reopened":
+      return "Marked unresolved";
+    case "sent":
+      return event.mode === "batch" ? "Split sent (batch)" : "Split sent";
+    case "failed":
+      if (event.operation === "resolve") return "Mark resolved failed";
+      if (event.operation === "reopen") return "Mark unresolved failed";
+      return event.mode === "batch" ? "Send failed (batch)" : "Send failed";
+  }
+}
+
+function FailureDetails({ event }: { event: FailedPayment }) {
+  return (
+    <div className="w-full space-y-1 text-xs">
+      <p className="break-words text-loss">
+        {event.phase} ·{" "}
+        {event.httpStatus ? `HTTP ${event.httpStatus}` : `App ${event.status}`}
+        {event.code && ` · ${event.code}`} · {event.error}
+      </p>
+      <p className="text-muted">
+        Trace ID{" "}
+        <code className="select-all break-all text-fg">{event.traceId}</code>
+      </p>
+      {event.response ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer font-medium">
+            Response body
+          </summary>
+          <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-soft p-3 whitespace-pre-wrap break-all">
+            {event.response}
+          </pre>
+        </details>
+      ) : (
+        <p className="text-muted">
+          {event.httpStatus
+            ? "Response body unavailable"
+            : "No HTTP response recorded"}
+        </p>
+      )}
     </div>
   );
 }
 
 /** Every version of the game, newest first. */
-function History({
-  game,
-  payments,
-}: {
-  game: Game;
-  payments?: PaymentEvent[];
-}) {
+function History({ game }: { game: Game }) {
   const [data, setVersions] =
     useState<Awaited<ReturnType<typeof getVersions>>>();
   const [pending, startTransition] = useTransition();
@@ -144,25 +185,22 @@ function History({
   }
 
   if (!data) return null;
-  const events = payments ?? data.payments;
+  const events = data.payments;
   return (
     <>
       {events.length > 0 && (
         <section className="mt-5 text-sm">
           <h3 className="mb-2 font-medium">Beem history</h3>
           <ol>
-            {events.toReversed().map((event, i) => (
+            {events.map((event, i) => (
               <li
                 key={`${event.to}-${event.at ?? i}-${event.action}`}
                 className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2"
               >
                 <span>
-                  {event.to} · {money(event.amount)} ·{" "}
-                  {event.action === "sent"
-                    ? "Split sent"
-                    : event.action === "reopened"
-                      ? "Marked unresolved"
-                      : "Marked resolved"}
+                  {event.to ?? "Game"}
+                  {event.amount !== undefined && ` · ${money(event.amount)}`} ·{" "}
+                  {actionLabel(event)}
                 </span>
                 {event.at && (
                   <time
@@ -176,6 +214,7 @@ function History({
                     })}
                   </time>
                 )}
+                {event.action === "failed" && <FailureDetails event={event} />}
               </li>
             ))}
           </ol>

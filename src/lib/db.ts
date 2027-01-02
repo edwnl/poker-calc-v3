@@ -116,6 +116,7 @@ async function connect() {
   const db = (await client.connect()).db(DB_NAME);
   const local = collections(db);
   await local.games.createIndex({ groupId: 1, number: 1 }, { unique: true });
+  await local.traces.createIndex({ "events.gameId": 1 });
 
   const cloudUri = process.env.CLOUD_MONGODB_URI;
   if (cloudUri) {
@@ -172,6 +173,11 @@ export function backup() {
 }
 
 export const backupStatus = () => state.backup;
+
+export async function gameTraces(gameId: string) {
+  const { traces } = await getCollections();
+  return traces.find({ "events.gameId": gameId }).toArray();
+}
 
 export async function logBeemError(
   _id: string,
@@ -366,7 +372,7 @@ export async function getData() {
   const [groupDocs, allGames] = await Promise.all([
     groups.find().toArray(),
     games
-      .find({}, { projection: { versions: 0 } })
+      .find({}, { projection: { versions: 0, beem: 0 } })
       .sort({ createdAt: 1, number: 1 })
       .toArray(),
   ]);

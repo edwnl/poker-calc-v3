@@ -48,9 +48,25 @@ export type Directory = {
 export type Receipt = { to: string; id: string; amount: number };
 export type PaymentEvent = {
   action: "sent" | "resolved" | "reopened";
+  mode?: "single" | "batch";
   to: string;
   amount: number;
   at?: number;
+};
+export type FailedPayment = {
+  action: "failed";
+  operation: "resolve" | "reopen" | "send";
+  mode?: "single" | "batch";
+  at: number;
+  to?: string;
+  amount?: number;
+  traceId: string;
+  error: string;
+  status: number;
+  httpStatus?: number;
+  code?: string;
+  response?: string;
+  phase: string;
 };
 export type Activity = {
   phase: "delay" | "limit" | "auth" | "checking" | "posting";
@@ -78,7 +94,8 @@ export function paymentHistory(batch?: Batch): PaymentEvent[] {
     []
   );
 }
-export type Progress = Omit<Batch, "settlement" | "updatedAt"> & {
+export type Progress = Omit<Batch, "settlement" | "updatedAt" | "history"> & {
+  historyCount: number;
   total: number;
   legacy: boolean;
   outstanding: string[];

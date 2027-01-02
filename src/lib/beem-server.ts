@@ -7,7 +7,7 @@ const host = "coopers.letspay.com.au";
 const group = "/groups/group/8c62a453-04e7-4b41-9d40-d416213944a5";
 const scope =
   "openid offline_access https://coopers.letspay.com.au payment_methods.create payment_methods.read payment_methods.update payment_methods.delete gift_cards.read gift_cards.write wallet.read wallet.write profile.delete bpay.billers.read bpay.billers.write bpay.payments.read bpay.payments.write";
-type Reply = { status: number; body: Record<string, unknown> };
+type Reply = { status: number; body: Record<string, unknown>; text?: string };
 type Send = (
   path: string,
   headers: Record<string, string>,
@@ -18,6 +18,60 @@ const uncertain =
   "Could not confirm the expense. Check GG in Beem before trying again.";
 
 export { Failure };
+
+// Only failed expense responses are eligible. Apply redaction before deriving
+// either the short error shown on a payout or the longer history entry.
+function safeResponse(reply: Reply, secrets: string[]) {
+  const redact = (text: string) => {
+    let clean = text
+      .replace(/Bearer\s+[^\s"',]+/gi, "Bearer [redacted]")
+      .replace(
+        /(\b(?:[\w-]*token|password|secret|authorization|cookie|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s&,"']+/gi,
+        "$1[redacted]",
+      );
+    for (const secret of secrets)
+      if (secret) clean = clean.replaceAll(secret, "[redacted]");
+    return clean;
+  };
+  const json = JSON.stringify(
+    reply.body,
+    (key, value) => {
+      if (
+        /token|cookie|authorization|password|secret|api[_-]?key|private[_-]?key|^members$/i.test(
+          key,
+        )
+      )
+        return "[redacted]";
+      return typeof value === "string" ? redact(value) : value;
+    },
+    2,
+  );
+  const body = JSON.parse(json);
+  const text = reply.text === undefined ? json : redact(reply.text);
+  const code =
+    body.code ??
+    body.error_code ??
+    body.errorCode ??
+    body.error?.code ??
+    body.errors?.[0]?.code;
+  const reason = [
+    body.reason,
+    body.error_description,
+    body.error?.message,
+    body.errors?.[0]?.message,
+    body.errors?.[0],
+    body.message,
+    body.error,
+    reply.text === undefined ? undefined : text,
+  ].find((value) => typeof value === "string" && value.trim());
+  return {
+    body,
+    reason: reason?.slice(0, 512),
+    code:
+      typeof code === "number" || typeof code === "string" ? code : undefined,
+    response: text.length > 8192 ? `${text.slice(0, 8192)}\n[truncated]` : text,
+  };
+}
 
 // The relay only passes TCP bytes. TLS and hostname verification stay here.
 // A fresh socket per request also prevents pool reuse across tunnel restarts.
@@ -46,12 +100,15 @@ const send: Send = (path, headers, data) =>
         res.on("error", fail);
         res.on("end", () => {
           let body = {};
+          let text: string | undefined;
           try {
-            body = JSON.parse(raw) ?? {};
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") body = parsed;
+            else text = raw;
           } catch {
-            /* Non-JSON failures still have a status. */
+            text = raw;
           }
-          resolve({ status: res.statusCode ?? 502, body });
+          resolve({ status: res.statusCode ?? 502, body, text });
         });
       },
     );
@@ -106,15 +163,9 @@ export function beemClient(
       }
       await trace?.phase(endpoint);
       const start = now();
+      let reply: Reply;
       try {
-        const reply = await transport(...args);
-        trace?.add("response", {
-          endpoint,
-          attempt: attempt + 1,
-          status: reply.status,
-          ms: now() - start,
-        });
-        return reply;
+        reply = await transport(...args);
       } catch (error) {
         trace?.add("network failure", {
           endpoint,
@@ -124,7 +175,34 @@ export function beemClient(
             error instanceof Error && "code" in error ? error.code : undefined,
         });
         if (error instanceof Failure) throw error;
+        continue;
       }
+      const failedExpense =
+        expense &&
+        (reply.status !== 200 ||
+          typeof reply.body.id !== "string" ||
+          !reply.body.id ||
+          reply.body.amount !== JSON.parse(args[2] ?? "{}").amount);
+      const details = failedExpense
+        ? safeResponse(reply, [
+            refreshToken,
+            args[1].Authorization?.slice(7) ?? "",
+          ])
+        : undefined;
+      trace?.add("response", {
+        endpoint,
+        attempt: attempt + 1,
+        status: reply.status,
+        ms: now() - start,
+        ...(details
+          ? {
+              code: details.code,
+              reason: details.reason,
+              response: details.response,
+            }
+          : {}),
+      });
+      return details ? { status: reply.status, body: details.body } : reply;
     }
     throw new Failure(503, unavailable);
   }

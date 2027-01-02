@@ -253,7 +253,7 @@ export function useGamePayments(gameId?: string) {
   const finished = active ? active.queue.indexOf(active.to) : done;
   const total = active ? active.queue.length : state.total;
   return {
-    history: state.history,
+    historyKey: `${state.historyCount}-${state.error ? state.traceId : ""}-${error}`,
     button: ((state.status === "ready" && pending.length > 0) || !!active) && (
       <button
         type="button"

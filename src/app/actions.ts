@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { isAdmin, signIn, signOut } from "@/lib/auth";
-import { paymentHistory } from "@/lib/beem";
+import { gamePaymentHistory } from "@/lib/beem-trace";
 import {
   backup,
   changeGame,
@@ -197,7 +197,7 @@ export async function getVersions(id: string) {
     players: state.players,
   }));
   return {
-    payments: paymentHistory(game.beem),
+    payments: await gamePaymentHistory(game),
     versions: states
       .map((state, i) => ({
         index: i,

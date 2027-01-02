@@ -108,7 +108,7 @@ function progressFor(
 ): Progress {
   const batch = game.beem ?? { status: "sent", receipts: [] };
   const { expenses, version, settlement } = planGame(game, rows);
-  const { settlement: previous, updatedAt, ...state } = batch;
+  const { settlement: previous, updatedAt, history, ...state } = batch;
   const legacy = batch.status === "sent" && !batch.receipts.length && !previous;
   const outstanding = expenses
     .filter(
@@ -129,7 +129,7 @@ function progressFor(
   }
   return {
     ...state,
-    history: paymentHistory(batch),
+    historyCount: history?.length ?? batch.receipts.length,
     legacy,
     outstanding,
     missing,
@@ -154,6 +154,17 @@ export async function gameRequest(
     typeof body.gameId === "string" ? await getGame(body.gameId) : null;
   if (!game || game.deletedAt) throw new Failure(404, "Game unavailable.");
   const prior = game.beem;
+  if (
+    body.action === "send" ||
+    body.action === "resolve" ||
+    body.action === "reopen"
+  )
+    trace.add("requested", {
+      gameId: game._id,
+      action: body.action,
+      to: game.players.find((p) => p.name === body.to)?.name,
+      mode: body.to === undefined ? "batch" : "single",
+    });
   if (
     prior?.status === "sending" &&
     Date.now() - Math.max(prior.updatedAt ?? 0, prior.active?.until ?? 0) >
@@ -277,7 +288,17 @@ export async function gameRequest(
     ))
   )
     throw new Failure(409, changed);
-  schedule(() => deliver(game, rows, revision, selected, active, trace));
+  schedule(() =>
+    deliver(
+      game,
+      rows,
+      revision,
+      selected,
+      active,
+      trace,
+      body.to === undefined ? "batch" : "single",
+    ),
+  );
   return progress();
 }
 
@@ -288,6 +309,7 @@ async function deliver(
   selected: ReturnType<typeof planGame>["expenses"],
   initial: Activity,
   trace: BeemTrace,
+  mode: "batch" | "single",
 ) {
   const batch = game.beem;
   if (!batch) return;
@@ -347,6 +369,7 @@ async function deliver(
       resolved.add(to);
       history.push({
         action: "sent",
+        mode,
         to,
         amount: receipt.amount,
         at: Date.now(),

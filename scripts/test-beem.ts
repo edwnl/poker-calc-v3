@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { MongoClient } from "mongodb";
 import { gameRequest, manageMembers } from "../src/lib/beem-games.ts";
 import { beem, Failure } from "../src/lib/beem-server.ts";
+import { gamePaymentHistory } from "../src/lib/beem-trace.ts";
 import {
   changeGame,
   getGame,
@@ -157,10 +158,23 @@ assert.deepEqual(
   (await status("one")).receipts.map((r) => r.id),
   ["new-2"],
 );
+const one = await getGame("one");
+assert.ok(one);
 assert.deepEqual(
-  (await status("one")).history?.map((e) => e.action),
+  one.beem?.history?.map((e) => e.action),
   ["resolved", "reopened", "sent", "reopened", "sent"],
 );
+assert.ok(!("history" in (await status("one"))));
+const history = await gamePaymentHistory(saved);
+assert.deepEqual(
+  history.map((e) => e.action),
+  ["sent", "failed", "sent"],
+);
+const rejection = history.find((e) => e.action === "failed");
+assert.equal(rejection?.traceId, failed.traceId);
+assert.equal(rejection?.to, "Bob");
+assert.equal(rejection?.amount, 40);
+assert.equal(rejection?.status, 400);
 await assert.rejects(change("reopen", "Bob", "new-1"));
 assert.equal(await reserveBeemRequest(true), 0);
 assert.ok((await reserveBeemRequest(true)) > 0);
