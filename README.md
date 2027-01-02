@@ -52,7 +52,7 @@ Don't edit the cloud copy by hand. The next copy overwrites it.
 
 ## Beem GG expenses
 
-Open **Admin > Manage GG members** and click **Refresh GG**. Search by handle, choose a website player, then save. The server validates the handle against live GG membership and keeps one mapping per player. Only Beem supplies handles and IDs. Mappings follow the Beem user ID across handle changes.
+Open **Admin > Manage GG members** and click **Refresh GG**. Search by handle, type or select website players, then click **Save all**. Clearing a name unlinks it. Changes stay pending across searches. The server validates the handle against live GG membership and keeps one mapping per player. Only Beem supplies handles and IDs. Mappings follow the Beem user ID across handle changes.
 
 Games save independently of Beem. Existing games, including archived games, are marked sent on startup without contacting Beem. Only newly saved games start eligible. Open a game as an admin and check the settlement. The button beside History shows how many unresolved payouts it will request, for example **Request 2 payouts via Beem**. **Request via Beem** sends just one recipient's split. Use **Cancel request** or **Cancel remaining** to stop pending sends, including during the safety delay. A request already being sent finishes normally. Cancelled payouts remain unresolved and can be requested later. The server uses saved mappings and checks for local changes before posting. If Beem rejects a request, check the amounts and refresh GG. Messages identify the bot, game number, title, game date and Sydney request time.
 
