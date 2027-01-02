@@ -51,7 +51,7 @@ export function Standings() {
         title="Standings"
         description={`Profit and loss ${group ? `within group “${group.name}”` : "across every group"}`}
       />
-      <div className="mb-3 flex items-start gap-2 max-[440px]:flex-col max-[440px]:items-stretch">
+      <div className="mb-3 flex items-start gap-2">
         <PlayerFilter
           names={names}
           matches={matches.map((p) => p.name)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import type { FormEvent } from "react";
 import { useMenu } from "@/lib/use-menu";
 
@@ -27,12 +27,15 @@ export function MinGamesFilter({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="btn max-[440px]:w-full gap-1 px-2 text-xs sm:px-3 sm:text-sm"
+        aria-label={`Minimum games played: ${value || "Any"}`}
+        className="btn gap-1 px-3 text-sm"
       >
-        Min games: {value || "Any"}
+        <SlidersHorizontal size={16} className="sm:hidden" />
+        {value > 0 && <span className="text-xs sm:hidden">{value}+</span>}
+        <span className="hidden sm:inline">Min games: {value || "Any"}</span>
         <ChevronDown
           size={14}
-          className={`text-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+          className={`hidden text-muted transition-transform duration-150 sm:block ${open ? "rotate-180" : ""}`}
         />
       </button>
       {open && (
