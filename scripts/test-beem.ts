@@ -38,7 +38,7 @@ const status = (gameId = "new") =>
   gameRequest({ action: "status", gameId }, () => assert.fail());
 assert.equal((await status("old")).status, "sent");
 await insertGame({ ...game, _id: "new", number: 2 });
-assert.equal((await status()).missing.length, 3);
+assert.equal((await status()).missing.length, 2);
 const members = game.players.map(({ name }) => ({
   handle: name.toLowerCase(),
   member_id: name,
@@ -75,6 +75,9 @@ const send = async () =>
 const results = await Promise.allSettled([send(), send()]);
 assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
 assert.equal(tasks.length, 1);
+const initial = await status();
+assert.equal(initial.active?.phase, "delay");
+assert.ok((initial.active?.until ?? 0) > Date.now() + 4000);
 const posts: string[] = [];
 beem.split = async (expense) => {
   assert.match(expense.message, /Poker bot #2 Friday.*Sydney/);
@@ -87,6 +90,14 @@ beem.split = async (expense) => {
 };
 await tasks[0]();
 assert.equal((await status()).receipts.length, 1);
+const failed = await status();
+assert.equal(failed.failedTo, "Bob");
+assert.ok(failed.traceId);
+const failure = await db
+  .collection<{ _id: string; events: { event: string }[] }>("beemErrors")
+  .findOne({ _id: failed.traceId });
+assert.ok(failure?.events.some((e) => e.event === "receipt"));
+assert.equal(failure?.events.at(-1)?.event, "error");
 await send();
 await tasks[1]();
 assert.deepEqual(posts, ["Alice", "Bob", "Bob"]);
@@ -105,6 +116,39 @@ await gameRequest(
 );
 await tasks[2]();
 assert.equal((await status("uncertain")).status, "review");
+await insertGame({ ...game, _id: "one", number: 4 });
+const change = async (action: string, to: string, receiptId?: string) =>
+  gameRequest(
+    { ...(await status("one")), action, to, gameId: "one", receiptId },
+    (task) => tasks.push(task),
+  );
+assert.deepEqual((await change("resolve", "Bob")).outstanding, ["Alice"]);
+await assert.rejects(change("send", "Bob"));
+assert.deepEqual((await change("reopen", "Bob")).outstanding, ["Alice", "Bob"]);
+const sent: string[] = [];
+beem.split = async (expense, trace) => {
+  await trace?.phase("posting");
+  assert.equal((await status("one")).active?.phase, "posting");
+  sent.push(expense.payee_member_id);
+  return { id: `new-${sent.length}`, amount: expense.amount };
+};
+await change("send", "Bob");
+assert.equal((await status("one")).active?.phase, "delay");
+await tasks[3]();
+await change("resolve", "Bob");
+const reopened = await change("reopen", "Bob");
+assert.equal(reopened.receipts[0].id, "new-1");
+assert.deepEqual(reopened.outstanding, ["Alice"]);
+await assert.rejects(change("send", "Bob"));
+await assert.rejects(change("resend", "Bob", "wrong"));
+await change("resend", "Bob", "new-1");
+await tasks[4]();
+assert.deepEqual(sent, ["Bob", "Bob"]);
+assert.deepEqual(
+  (await status("one")).receipts.map((r) => r.id),
+  ["new-1", "new-2"],
+);
+await assert.rejects(change("resend", "Bob", "new-1"));
 assert.equal(await reserveBeemRequest(true), 0);
 assert.ok((await reserveBeemRequest(true)) > 0);
 const slots = await Promise.all(

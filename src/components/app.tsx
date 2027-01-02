@@ -175,7 +175,7 @@ export function App({ remembered, ...props }: Props) {
       </main>
 
       {player && <PlayerDialog key={player.name} player={player} />}
-      {game && <GameDialog key={game.id} game={game} />}
+      {game && <GameDialog key={`${game.id}-${props.admin}`} game={game} />}
       {showAdmin && <AdminDialog onClose={() => setShowAdmin(false)} />}
     </AppContext>
   );

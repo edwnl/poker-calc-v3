@@ -50,6 +50,11 @@ const DB_NAME = "poker";
 const options = { serverSelectionTimeoutMS: 5_000, socketTimeoutMS: 20_000 };
 
 const collections = (db: Db) => ({
+  traces: db.collection<{
+    _id: string;
+    createdAt: Date;
+    events: Record<string, unknown>[];
+  }>("beemErrors"),
   members: db.collection<Directory & { _id: string }>("beemMembers"),
   limits: db.collection<{
     _id: string;
@@ -168,13 +173,29 @@ export function backup() {
 
 export const backupStatus = () => state.backup;
 
-export async function directory() {
-  const { members, games } = await getCollections();
+export async function logBeemError(
+  _id: string,
+  events: Record<string, unknown>[],
+) {
+  const { traces } = await getCollections();
+  await traces.replaceOne(
+    { _id },
+    { createdAt: new Date(), events },
+    { upsert: true },
+  );
+}
+
+export async function savedDirectory() {
+  const { members } = await getCollections();
   const doc = await members.findOne({ _id: "gg" });
+  return { revision: doc?.revision ?? 0, rows: doc?.rows ?? [] };
+}
+
+export async function directory() {
+  const { games } = await getCollections();
   const names = await games.distinct("players.name");
   return {
-    revision: doc?.revision ?? 0,
-    rows: doc?.rows ?? [],
+    ...(await savedDirectory()),
     names: Array.from(new Map(names.map((n) => [nameKey(n), n])).values()).sort(
       (a, b) => a.localeCompare(b),
     ),
@@ -199,7 +220,12 @@ export async function storeDirectory({ revision, rows }: Directory) {
 }
 
 // Compare the entire prior batch so only its owner can advance the cursor.
-export async function updateBatch(game: GameDoc, next: Batch, claim = false) {
+export async function updateBatch(
+  game: GameDoc,
+  next: Batch,
+  claim = false,
+  transient = false,
+) {
   const { games } = await getCollections();
   const result = await games.updateOne(
     {
@@ -220,7 +246,7 @@ export async function updateBatch(game: GameDoc, next: Batch, claim = false) {
   );
   if (!result.matchedCount) return false;
   game.beem = next;
-  await backup();
+  if (!transient) await backup();
   return true;
 }
 

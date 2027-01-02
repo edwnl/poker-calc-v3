@@ -46,16 +46,29 @@ export type Directory = {
   rows: (Member & { name: string })[];
 };
 export type Receipt = { to: string; id: string; amount: number };
+export type Activity = {
+  phase: "delay" | "limit" | "auth" | "checking" | "posting";
+  until?: number;
+  to: string;
+  queue: string[];
+};
 export type Batch = {
   status: "ready" | "sending" | "sent" | "review";
   receipts: Receipt[];
   settlement?: string;
   updatedAt?: number;
   error?: string;
+  resolved?: string[];
+  active?: Activity;
+  traceId?: string;
+  failedTo?: string;
 };
-export type Progress = Pick<Batch, "status" | "receipts" | "error"> & {
+export type Progress = Omit<Batch, "settlement" | "updatedAt"> & {
   total: number;
-  missing: string[];
+  legacy: boolean;
+  outstanding: string[];
+  missing: { to: string; names: string[] }[];
+  serverTime: number;
   revision: number;
   version: string;
 };

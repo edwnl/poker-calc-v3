@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { isAdmin } from "./auth";
 import { gameRequest, manageMembers } from "./beem-games";
-import { Failure } from "./beem-server";
+import { BeemTrace, Failure } from "./beem-trace";
 
 export function endpoint(operation: "lookup" | "split") {
   return async function handle(request: Request) {
@@ -17,24 +17,25 @@ export function endpoint(operation: "lookup" | "split") {
         { status: 403 },
       );
     const body = await request.json().catch(() => null);
-    if (!body || typeof body !== "object")
-      return Response.json({ errors: ["Invalid request."] }, { status: 400 });
+    const trace = new BeemTrace();
+    trace.add(operation, {
+      action:
+        typeof body?.action === "string" ? body.action.slice(0, 20) : undefined,
+      gameId:
+        typeof body?.gameId === "string" ? body.gameId.slice(0, 64) : undefined,
+    });
     try {
+      if (!body || typeof body !== "object")
+        throw new Failure(400, "Invalid request.");
       return Response.json(
         operation === "lookup"
-          ? await manageMembers(body)
-          : await gameRequest(body, after),
+          ? await manageMembers(body, trace)
+          : await gameRequest(body, after, trace),
       );
     } catch (error) {
-      const failure =
-        error instanceof Failure
-          ? error
-          : new Failure(
-              503,
-              "Could not complete request. Refresh to check status.",
-            );
+      const failure = await trace.fail(error);
       return Response.json(
-        { errors: failure.errors },
+        { errors: failure.errors, traceId: trace.id },
         { status: failure.status },
       );
     }

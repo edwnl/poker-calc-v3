@@ -1,19 +1,27 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { Directory, Progress } from "@/lib/beem";
-import { money } from "@/lib/poker";
+import type { Directory } from "@/lib/beem";
+
 import { Dialog } from "./dialog";
 
 type List = Directory & { names: string[] };
 
-async function post<T>(path: "lookup" | "split", body: unknown): Promise<T> {
+export async function post<T>(
+  path: "lookup" | "split",
+  body: unknown,
+): Promise<T> {
   const response = await fetch(`/api/beem/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.errors.join(" "));
+  if (!response.ok)
+    throw new Error(
+      [result.errors.join(" "), result.traceId && `Trace ID ${result.traceId}`]
+        .filter(Boolean)
+        .join(" "),
+    );
   return result;
 }
 
@@ -135,99 +143,5 @@ export function BeemDialog({ onClose }: { onClose: () => void }) {
         </div>
       </fieldset>
     </Dialog>
-  );
-}
-
-export function GamePayments({ gameId }: { gameId: string }) {
-  const [state, setState] = useState<Progress>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      const data = await post<Progress>("split", { action: "status", gameId });
-      setState(data);
-    } catch {
-      setError("Unable to check requests. Reopen the game.");
-    }
-  }, [gameId]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  useEffect(() => {
-    if (state?.status !== "sending") return;
-    const timer = setInterval(load, 3000);
-    return () => clearInterval(timer);
-  }, [state?.status, load]);
-
-  async function send() {
-    if (!state || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      setState(
-        await post<Progress>("split", {
-          action: "send",
-          gameId,
-          version: state.version,
-          revision: state.revision,
-        }),
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Check GG before retrying.");
-      await load();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!state)
-    return (
-      <p className="mb-4 text-sm text-muted">
-        {error || "Checking Beem requests..."}
-      </p>
-    );
-  return (
-    <section className="mb-4 space-y-2 text-sm">
-      {state.status === "sent" ? (
-        <p className="text-muted">Beem requests sent</p>
-      ) : state.status === "sending" ? (
-        <p role="status">
-          Sending GG splits one at a time ({state.receipts.length}/{state.total}
-          ).
-        </p>
-      ) : (
-        state.status === "ready" &&
-        state.total > 0 &&
-        (state.missing.length ? (
-          <p className="text-muted">
-            Map these players in Admin before requesting payments:{" "}
-            {state.missing.join(", ")}
-          </p>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={send}
-          >
-            {busy
-              ? "Checking GG..."
-              : state.receipts.length
-                ? "Request remaining payments"
-                : "Request payments via Beem"}
-          </button>
-        ))
-      )}
-      {state.receipts.map((r) => (
-        <p key={r.id} className="break-words text-xs text-muted">
-          {r.to} requested {money(r.amount)} - {r.id}
-        </p>
-      ))}
-      {(error || state.error) && (
-        <p className="text-loss" role="alert">
-          {error || state.error}
-        </p>
-      )}
-    </section>
   );
 }

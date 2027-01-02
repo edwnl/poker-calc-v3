@@ -41,7 +41,7 @@ export function Dialog({
       className={`fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-none overflow-hidden rounded-t-2xl border-line bg-bg text-fg open:flex open:animate-rise backdrop:animate-fade backdrop:bg-black/50 sm:inset-0 sm:m-auto sm:h-fit sm:max-h-[85dvh] sm:w-[calc(100%-3rem)] sm:rounded-2xl sm:border ${size}`}
     >
       <div className="flex min-h-0 w-full flex-col">
-        <div className="flex items-center gap-3 border-b border-line py-3 pr-3 pl-5">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line py-3 pr-3 pl-5">
           <div className="min-w-0 flex-1">
             <h2 className="truncate font-semibold">{title}</h2>
             {subtitle && (

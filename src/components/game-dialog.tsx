@@ -6,8 +6,8 @@ import { archiveGame, getVersions, restoreVersion } from "@/app/actions";
 import { closePopup, navigate, openPopup } from "@/lib/navigation";
 import { type Game, mergePlayers } from "@/lib/poker";
 import { useApp } from "./app";
-import { GamePayments } from "./beem-dialog";
 import { Dialog } from "./dialog";
+import { useGamePayments } from "./game-payments";
 import { Settlement } from "./settlement";
 import { ShareButton } from "./share-button";
 
@@ -16,21 +16,29 @@ export function GameDialog({ game }: { game: Game }) {
   const players = mergePlayers(game.players);
   const group = groups.find((g) => g.id === game.groupId);
   const archived = archive.some((g) => g.id === game.id);
+  const payments = useGamePayments(admin && !archived ? game.id : undefined);
 
   return (
     <Dialog
       title={game.title}
       subtitle={`#${game.number} · ${group?.name} · ${game.date}${archived ? " · Archived" : ""}`}
       action={
-        <ShareButton
-          title={`#${game.number} ${game.title}`}
-          players={players}
-          link={!archived}
-        />
+        <div
+          className={`flex items-center gap-2 ${payments.button ? "max-sm:order-last max-sm:w-full" : ""}`}
+        >
+          {payments.button}
+          <ShareButton
+            title={`#${game.number} ${game.title}`}
+            players={players}
+            link={!archived}
+          />
+        </div>
       }
       onClose={closePopup}
     >
       <Settlement
+        progress={payments.progress}
+        payout={payments.payout}
         players={players}
         onPlayer={archived ? undefined : (name) => openPopup("player", name)}
       />
@@ -74,7 +82,6 @@ function AdminTools({ game, archived }: { game: Game; archived: boolean }) {
 
   return (
     <div className="mt-6 border-t border-line pt-5">
-      {!archived && <GamePayments key={game.id} gameId={game.id} />}
       <div className="flex flex-wrap justify-end gap-2">
         {asked ? (
           <>

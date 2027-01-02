@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validExpense } from "./beem.ts";
 import { beemClient, Failure } from "./beem-server.ts";
+import { BeemTrace } from "./beem-trace.ts";
 
 const expense = {
   amount: 5,
@@ -36,6 +37,34 @@ test("positive whole cents, distinct participants and nonnegative remainder", ()
 });
 
 const allow = async () => 0;
+test("reports throttling separately from posting and keeps tokens out of trace events", async () => {
+  const trace = new BeemTrace();
+  const phases: string[] = [];
+  trace.onPhase = async (phase) => {
+    phases.push(phase);
+  };
+  let wait = true;
+  const api = beemClient(
+    "private-refresh",
+    async (path) =>
+      path.endsWith("token")
+        ? { status: 200, body: { access_token: "private-bearer" } }
+        : { status: 200, body: { amount: 5, id: "fixture" } },
+    async (expense) => {
+      if (expense && wait) {
+        wait = false;
+        return 0.01;
+      }
+      return 0;
+    },
+  );
+  await api.split(expense, trace);
+  assert.deepEqual(phases, ["auth", "limit", "posting"]);
+  assert.doesNotMatch(
+    JSON.stringify(trace.events),
+    /private-refresh|private-bearer|Authorization/,
+  );
+});
 test("concurrent calls share a token until expiry but always reload members", async () => {
   let time = 0,
     tokens = 0,

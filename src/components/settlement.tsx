@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { money, net, type Player, requests, sum } from "@/lib/poker";
 import { Amount } from "./amount";
 
@@ -5,9 +6,13 @@ import { Amount } from "./amount";
 export function Settlement({
   players,
   onPlayer,
+  progress,
+  payout,
 }: {
   players: Player[];
   onPlayer?: (name: string) => void;
+  progress?: ReactNode;
+  payout?: (name: string, amount: number) => ReactNode;
 }) {
   const groups = requests(players);
   return (
@@ -62,8 +67,9 @@ export function Settlement({
           </tr>
         </tfoot>
       </table>
-      <section>
+      <section className="min-w-0">
         <h3 className="mb-2 text-xs text-muted">Payouts</h3>
+        {progress}
         <div className="space-y-3 text-sm">
           {groups.map(({ to, total, transfers }) => (
             <div key={to} className="rounded-xl border border-line px-4 py-1">
@@ -84,6 +90,7 @@ export function Settlement({
                   </li>
                 ))}
               </ul>
+              {payout?.(to, total)}
             </div>
           ))}
           {!groups.length && <p className="text-muted">All square</p>}

@@ -54,9 +54,13 @@ Don't edit the cloud copy by hand. The next copy overwrites it.
 
 Open **Admin > Manage GG members** and click **Refresh GG**. Search by handle, choose a website player, then save. The server validates the handle against live GG membership and keeps one mapping per player. Only Beem supplies handles and IDs. Mappings follow the Beem user ID across handle changes.
 
-Games save independently of Beem. Existing games, including archived games, are marked sent on startup without contacting Beem. Only newly saved games start eligible. Open a game as an admin, check the settlement and click **Request payments via Beem**. Map all players involved in a payment first. Each recipient gets one split with their payers, the game number, title, game date and bot request time in Sydney.
+Games save independently of Beem. Existing games, including archived games, are marked sent on startup without contacting Beem. Only newly saved games start eligible. Open a game as an admin and check the settlement. **Request via Beem** beside Share requests every outstanding payout. **Request payout** sends just one recipient's split. Only the selected payers and recipients need mappings. Messages identify the bot, game number, title, game date and Sydney request time.
+
+Each request waits six seconds, including the first one. Payouts shows the countdown, any extra throttling, membership checks, sending progress and receipt IDs. **Mark resolved** and **Mark unresolved** only change local tracking. Batch sends skip resolved and previously sent payouts. To intentionally create another expense, reopen the payout if resolved, then choose **Request again** and confirm **Send again**. The earlier expense remains in Beem and both IDs stay visible.
 
 The server locks the game before sending and records a receipt per confirmed expense. A known rejection allows retrying the remaining recipients. A lost response, interrupted batch or edited partial settlement stays locked for manual reconciliation in GG. Edits and history restores never reset receipts.
+
+For a failed operation, copy the displayed trace ID and run `db.beemErrors.findOne({ _id: "<trace ID>" })` in the local `poker` MongoDB database. The event list records timing, processing stages, retries, response codes, confirmed receipts and the error. It excludes credentials, request bodies and the member directory. If MongoDB cannot store the trace, the server logs it under the same ID.
 
 For local development, set the six credential and network `BEEM_*` variables in the ignored `.env` and run `docker compose up -d --build beem-tunnel` alongside MongoDB. In Dokploy, set the same variables in the Compose environment and redeploy. Keep the profile and token out of Git.
 

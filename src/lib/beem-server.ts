@@ -1,5 +1,6 @@
 import { request } from "node:https";
 import { cents, type Expense, type Member, validExpense } from "./beem.ts";
+import { type BeemTrace, Failure } from "./beem-trace.ts";
 import { reserveBeemRequest } from "./db.ts";
 
 const host = "coopers.letspay.com.au";
@@ -16,15 +17,7 @@ const unavailable = "Beem unavailable. Check the WireGuard connection.";
 const uncertain =
   "Could not confirm the expense. Check GG in Beem before trying again.";
 
-export class Failure extends Error {
-  status: number;
-  errors: unknown[];
-  constructor(status: number, ...errors: unknown[]) {
-    super(String(errors[0]));
-    this.status = status;
-    this.errors = errors;
-  }
-}
+export { Failure };
 
 // The relay only passes TCP bytes. TLS and hostname verification stay here.
 // A fresh socket per request also prevents pool reuse across tunnel restarts.
@@ -62,12 +55,15 @@ const send: Send = (path, headers, data) =>
         });
       },
     );
-    function fail() {
+    function fail(error: Error) {
       // Once TLS connects a POST may have reached Beem. Never replay a possible charge.
       reject(
-        connected && path.endsWith("/expenses")
-          ? new Failure(502, uncertain)
-          : new Error(unavailable),
+        Object.assign(
+          connected && path.endsWith("/expenses")
+            ? new Failure(502, uncertain)
+            : new Error(unavailable),
+          { code: "code" in error ? error.code : "NETWORK" },
+        ),
       );
     }
     req.on("socket", (socket) =>
@@ -85,22 +81,48 @@ export function beemClient(
   reserve: (expense: boolean) => Promise<number>,
   now = Date.now,
 ) {
-  async function exchange(...args: Parameters<Send>) {
+  async function exchange(
+    trace: BeemTrace | undefined,
+    ...args: Parameters<Send>
+  ) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const expense = args[0].endsWith("/expenses");
+      const endpoint = expense
+        ? "posting"
+        : args[0] === group
+          ? "checking"
+          : "auth";
       for (;;) {
         const wait = await reserve(expense);
         if (!wait) break;
+        trace?.add("throttle", { endpoint, wait });
         if (!expense)
           throw new Failure(
             429,
             `Beem request limit reached. Try again in ${wait}s.`,
           );
+        await trace?.phase("limit", now() + wait * 1000);
         await new Promise((resolve) => setTimeout(resolve, wait * 1000));
       }
+      await trace?.phase(endpoint);
+      const start = now();
       try {
-        return await transport(...args);
+        const reply = await transport(...args);
+        trace?.add("response", {
+          endpoint,
+          attempt: attempt + 1,
+          status: reply.status,
+          ms: now() - start,
+        });
+        return reply;
       } catch (error) {
+        trace?.add("network failure", {
+          endpoint,
+          attempt: attempt + 1,
+          ms: now() - start,
+          code:
+            error instanceof Error && "code" in error ? error.code : undefined,
+        });
         if (error instanceof Failure) throw error;
       }
     }
@@ -108,10 +130,11 @@ export function beemClient(
   }
   let refreshing: Promise<string> | undefined;
   let cached: { token: string; expires: number } | undefined;
-  async function authenticate() {
+  async function authenticate(trace?: BeemTrace) {
     const started = now();
     if (!refreshToken) throw new Failure(503, "Beem is not configured.");
     const { status, body } = await exchange(
+      trace,
       "/v3/auth/token",
       { "Content-Type": "application/x-www-form-urlencoded" },
       new URLSearchParams({
@@ -133,18 +156,20 @@ export function beemClient(
     cached = { token: body.access_token, expires: started + ttl * 1000 };
     return cached.token;
   }
-  async function refresh() {
+  async function refresh(trace?: BeemTrace) {
     if (cached && now() < cached.expires) return cached.token;
-    refreshing ??= authenticate().finally(() => {
+    if (refreshing) await trace?.phase("auth");
+    refreshing ??= authenticate(trace).finally(() => {
       refreshing = undefined;
     });
     return refreshing;
   }
 
-  async function api(path: string, data?: string) {
-    let token = await refresh();
+  async function api(path: string, trace?: BeemTrace, data?: string) {
+    let token = await refresh(trace);
     const call = () =>
       exchange(
+        trace,
         path,
         {
           Authorization: `Bearer ${token}`,
@@ -161,7 +186,7 @@ export function beemClient(
     let response = await call();
     if (response.status === 401) {
       if (cached?.token === token) cached = undefined;
-      token = await refresh();
+      token = await refresh(trace);
       response = await call();
       if (response.status === 401 && cached?.token === token)
         cached = undefined;
@@ -177,8 +202,8 @@ export function beemClient(
     return body;
   }
 
-  async function members(): Promise<Member[]> {
-    const { members } = await api(group);
+  async function members(trace?: BeemTrace): Promise<Member[]> {
+    const { members } = await api(group, trace);
     if (!Array.isArray(members)) throw new Failure(502, "Invalid GG response.");
     return members
       .filter(
@@ -196,10 +221,11 @@ export function beemClient(
         handle: m.user.handle,
       }));
   }
-  async function split(expense: Expense) {
+  async function split(expense: Expense, trace?: BeemTrace) {
     if (!validExpense(expense)) throw new Failure(422, "Invalid expense.");
     const { id, amount } = await api(
       `${group}/expenses`,
+      trace,
       JSON.stringify(expense),
     );
     if (
