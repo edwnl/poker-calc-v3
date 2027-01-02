@@ -3,7 +3,7 @@
 import { Check, Clock3, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Activity, Progress } from "@/lib/beem";
-import { money } from "@/lib/poker";
+import { count, money } from "@/lib/poker";
 import { post } from "./beem-dialog";
 import { Dialog } from "./dialog";
 
@@ -263,10 +263,12 @@ export function useGamePayments(gameId?: string) {
         title={
           blocked
             ? "Map missing players first"
-            : "Request all outstanding payouts"
+            : "Request all unresolved payouts via Beem"
         }
       >
-        Request via Beem
+        {active
+          ? `Requesting ${finished + 1} of ${total}`
+          : `Request ${count(pending.length, "payout")}`}
       </button>
     ),
     progress: (
